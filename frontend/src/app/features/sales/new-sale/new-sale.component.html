@@ -178,7 +178,7 @@
                         <!-- Available stock -->
                         <div style="flex:1; text-align:right;">
                             @if (row.packTypeId) {
-                            <span class="avail-stock" [class.low]="row.availableStock <= 10">
+                            <span class="avail-stock" [class.low]="row.availableStock <= 10" [class.neg]="row.availableStock < 0">
                                 {{ row.availableStock }}
                             </span>
                             } @else {
@@ -246,6 +246,17 @@
                         {{ stockErrors()[i] }}
                     </div>
                     }
+                    @if (stockNotes()[i]) {
+                    <div class="stock-note-msg">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" fill="none" viewBox="0 0 24 24"
+                            stroke="currentColor" stroke-width="2">
+                            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+                            <line x1="12" y1="9" x2="12" y2="13" />
+                            <line x1="12" y1="17" x2="12.01" y2="17" />
+                        </svg>
+                        {{ stockNotes()[i] }} (selling below stock is allowed)
+                    </div>
+                    }
                     }
                 </div>
 
@@ -260,6 +271,21 @@
                 </button>
 
             </div>
+
+            <!-- Sold below stock: sale saved, show what went negative -->
+            @if (savedWarnings()) {
+            <div class="alert-warn-bar">
+                <div class="alert-warn-text">
+                    <strong>Sale saved. Stock went below zero:</strong>
+                    <ul>
+                        @for (w of savedWarnings()!; track w.name) {
+                        <li>{{ w.name }}: {{ w.stockBefore }} &rarr; {{ w.stockAfter }} (sold {{ w.requested }})</li>
+                        }
+                    </ul>
+                </div>
+                <button type="button" class="btn btn-primary btn-sm" (click)="goToSales()">Go to sales</button>
+            </div>
+            }
 
             <!-- Error -->
             @if (error()) {

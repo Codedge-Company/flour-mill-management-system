@@ -1,0 +1,36 @@
+<section class="pos-card">
+  <header class="pos-card-head">
+    <h3>POS &amp; Stock</h3>
+    <p>Rules that apply when a sale is saved.</p>
+  </header>
+
+  @if (loading()) {
+    <p class="pos-muted">Loading…</p>
+  } @else {
+    <div class="pos-row">
+      <div class="pos-row-text">
+        <span class="pos-row-title">Allow selling below stock</span>
+        <span class="pos-row-help">
+          When ON, a sale is saved even if the stock is not enough and the stock goes negative
+          (for example 100 in stock, 150 sold = -50). Stock added later fills the negative.
+          When OFF, such a sale is rejected.
+        </span>
+      </div>
+      <button type="button" class="pos-switch" role="switch"
+              [class.on]="allowNegativeStock()"
+              [attr.aria-checked]="allowNegativeStock()"
+              [disabled]="!isAdmin() || saving()"
+              (click)="toggle()"
+              aria-label="Allow selling below stock">
+        <span class="pos-switch-knob"></span>
+      </button>
+    </div>
+
+    @if (!isAdmin()) {
+      <p class="pos-muted">Only an administrator can change this setting.</p>
+    }
+    @if (message(); as m) {
+      <p class="pos-msg" [class.error]="m.type === 'error'">{{ m.text }}</p>
+    }
+  }
+</section>

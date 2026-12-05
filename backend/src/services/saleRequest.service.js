@@ -3,6 +3,8 @@ const mongoose = require('mongoose');
 const SaleRequest = require('../models/SaleRequest');
 const Sale = require('../models/Sale');
 const Inventory = require('../models/Inventory');
+const { deductStock, restoreStock } = require('../utils/stockOps');
+const { isNegativeStockAllowed } = require('./systemConfig.service');
 const User = require('../models/User');
 const Notification = require('../models/Notification');
 const { generateSequence } = require('../utils/sequence');
@@ -18,6 +20,22 @@ let waService = null;
 try { waService = require('./whatsapp.service'); } catch { }
 
 const getIO = () => { try { return require('../../server').io; } catch { return null; } };
+
+// Low-stock alert after stock was deducted (non-blocking). Negative stock is also "low".
+const lowStockCheck = (saleItems) => {
+  for (const si of saleItems) {
+    Inventory.findOne({ pack_type_id: si.pack_type_id }).then(async inv => {
+      if (!inv) return;
+      const td = await StockThreshold.findOne({ pack_type_id: si.pack_type_id });
+      const thr = td?.threshold_qty ?? 10;
+      if (inv.stock_qty > thr) return;
+      const admins = await User.find({ role: { $in: ['ADMIN', 'MANAGER'] } });
+      for (const a of admins) {
+        notificationService.createStockAlert(si.pack_type_id, inv.stock_qty, null, thr, a._id).catch(() => { });
+      }
+    }).catch(() => { });
+  }
+};
 
 // ── Helpers ───────────────────────────────────────────────────────────────
 
@@ -125,11 +143,13 @@ const createRequest = async ({ customer_id, payment_method, sales_person_id, ite
   if (!items || items.length === 0)
     throw Object.assign(new Error('Request must have at least one item'), { statusCode: 422 });
 
-  // Validate stock availability (no deduction yet, just check)
+  // Validate stock availability (no deduction yet, just check).
+  // With "allow selling below stock" ON a request may ask for more than the stock.
+  const allowNegative = await isNegativeStockAllowed();
   for (const item of items) {
     const inv = await Inventory.findOne({ pack_type_id: item.pack_type_id });
     if (!inv) throw new Error(`No inventory for pack ${item.pack_type_id}`);
-    if (inv.stock_qty < item.qty)
+    if (!allowNegative && inv.stock_qty < item.qty)
       throw new Error(`Insufficient stock for pack. Available: ${inv.stock_qty}`);
   }
 
@@ -175,14 +195,8 @@ const approveRequest = async (requestId, adminUser) => {
   if (!req) throw Object.assign(new Error('Request not found'), { statusCode: 404 });
   if (req.status !== 'PENDING') throw Object.assign(new Error('Only PENDING requests can be approved'), { statusCode: 400 });
 
-  // ── Validate stock is still available ──────────────────────────────────
-  for (const item of req.items) {
-    const packTypeId = item.pack_type_id._id || item.pack_type_id;
-    const inv = await Inventory.findOne({ pack_type_id: packTypeId });
-    if (!inv) throw new Error(`No inventory for pack ${packTypeId}`);
-    if (inv.stock_qty < item.qty)
-      throw new Error(`Insufficient stock (${inv.stock_qty} left) for a pack in this request.`);
-  }
+  // Stock is checked and deducted atomically below (deductStock), which also honours the
+  // "allow selling below stock" setting.
 
   // ── Build sale items ────────────────────────────────────────────────────
   let total_revenue = 0, total_cost = 0;
@@ -210,38 +224,37 @@ const approveRequest = async (requestId, adminUser) => {
   const payment_status = req.payment_method === 'CREDIT' ? 'PENDING' : 'PAID';
   const sale_no = await generateSequence('SALE');
 
-  // ── Create the Sale ─────────────────────────────────────────────────────
-  const sale = await Sale.create({
-    sale_no,
-    customer_id: req.customer_id,
-    created_by_user_id: req.sales_person_id,
-    payment_method: req.payment_method,
-    payment_status,
-    sale_datetime: new Date(),
-    total_revenue,
-    total_cost,
-    total_profit,
-    items: saleItems,
+  const saleId = new mongoose.Types.ObjectId();
+
+  // ── Deduct stock (atomic, setting-aware) ────────────────────────────────
+  const stock = await deductStock(saleItems, {
+    type: 'sale_request', ref_type: 'Sale', ref_id: saleId, ref_no: sale_no, user_id: adminUser?._id,
   });
 
-  // ── Deduct stock ────────────────────────────────────────────────────────
-  for (const si of saleItems) {
-    await Inventory.findOneAndUpdate(
-      { pack_type_id: si.pack_type_id },
-      { $inc: { stock_qty: -si.qty }, last_updated_at: new Date() }
-    );
-    // Low-stock check (non-blocking)
-    Inventory.findOne({ pack_type_id: si.pack_type_id }).then(async inv => {
-      if (!inv) return;
-      const td = await StockThreshold.findOne({ pack_type_id: si.pack_type_id });
-      const thr = td?.threshold_qty ?? 10;
-      if (inv.stock_qty > thr) return;
-      const admins = await User.find({ role: { $in: ['ADMIN', 'MANAGER'] } });
-      for (const a of admins) {
-        notificationService.createStockAlert(si.pack_type_id, inv.stock_qty, null, thr, a._id).catch(() => { });
-      }
-    }).catch(() => { });
+  // ── Create the Sale ─────────────────────────────────────────────────────
+  let sale;
+  try {
+    sale = await Sale.create({
+      _id: saleId,
+      sale_no,
+      customer_id: req.customer_id,
+      created_by_user_id: req.sales_person_id,
+      payment_method: req.payment_method,
+      payment_status,
+      sale_datetime: new Date(),
+      total_revenue,
+      total_cost,
+      total_profit,
+      items: saleItems,
+      sold_below_stock: stock.warnings.length > 0,
+      stockWarnings: stock.warnings,
+    });
+  } catch (err) {
+    await restoreStock(saleItems, { type: 'sale_cancel', ref_type: 'Sale', ref_id: saleId, ref_no: sale_no, note: 'sale save failed' });
+    throw err;
   }
+
+  lowStockCheck(saleItems);
 
   // ── Mark request APPROVED + link sale ──────────────────────────────────
   req.status = 'APPROVED';
@@ -296,10 +309,6 @@ const saveApprovedRequest = async (requestId, creatingUser) => {
 
   for (const item of req.items) {
     const packTypeId = item.pack_type_id._id || item.pack_type_id;
-    const inv = await Inventory.findOne({ pack_type_id: packTypeId });
-    if (!inv) throw new Error(`No inventory for pack ${packTypeId}`);
-    if (inv.stock_qty < item.qty) throw new Error(`Insufficient stock (${inv.stock_qty} left). Please request again.`);
-
     const unit_cost_at_sale = await costService.getLatestCost(packTypeId);
     const { line_revenue, line_cost, line_profit } = calculateProfit(item.qty, item.unit_price_sold, unit_cost_at_sale);
 
@@ -312,37 +321,36 @@ const saveApprovedRequest = async (requestId, creatingUser) => {
   const payment_status = req.payment_method === 'CREDIT' ? 'PENDING' : 'PAID';
   const sale_no = await generateSequence('SALE');
 
-  const sale = await Sale.create({
-    sale_no,
-    customer_id: req.customer_id,
-    created_by_user_id: req.sales_person_id,
-    payment_method: req.payment_method,
-    payment_status,
-    sale_datetime: new Date(),
-    total_revenue,
-    total_cost,
-    total_profit,
-    items: saleItems,
+  const saleId = new mongoose.Types.ObjectId();
+
+  // Deduct stock (atomic, setting-aware)
+  const stock = await deductStock(saleItems, {
+    type: 'sale_request', ref_type: 'Sale', ref_id: saleId, ref_no: sale_no, user_id: creatingUser?._id,
   });
 
-  // Deduct stock
-  for (const si of saleItems) {
-    await Inventory.findOneAndUpdate(
-      { pack_type_id: si.pack_type_id },
-      { $inc: { stock_qty: -si.qty }, last_updated_at: new Date() }
-    );
-    // Low-stock checks (non-blocking)
-    Inventory.findOne({ pack_type_id: si.pack_type_id }).then(async inv => {
-      if (!inv) return;
-      const td = await StockThreshold.findOne({ pack_type_id: si.pack_type_id });
-      const thr = td?.threshold_qty ?? 10;
-      if (inv.stock_qty > thr) return;
-      const admins = await User.find({ role: { $in: ['ADMIN', 'MANAGER'] } });
-      for (const a of admins) {
-        notificationService.createStockAlert(si.pack_type_id, inv.stock_qty, null, thr, a._id).catch(() => { });
-      }
-    }).catch(() => { });
+  let sale;
+  try {
+    sale = await Sale.create({
+      _id: saleId,
+      sale_no,
+      customer_id: req.customer_id,
+      created_by_user_id: req.sales_person_id,
+      payment_method: req.payment_method,
+      payment_status,
+      sale_datetime: new Date(),
+      total_revenue,
+      total_cost,
+      total_profit,
+      items: saleItems,
+      sold_below_stock: stock.warnings.length > 0,
+      stockWarnings: stock.warnings,
+    });
+  } catch (err) {
+    await restoreStock(saleItems, { type: 'sale_cancel', ref_type: 'Sale', ref_id: saleId, ref_no: sale_no, note: 'sale save failed' });
+    throw err;
   }
+
+  lowStockCheck(saleItems);
 
   // Mark request as SAVED
   req.status = 'SAVED';

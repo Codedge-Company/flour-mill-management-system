@@ -7,9 +7,10 @@ import { Router } from '@angular/router';
 import { SaleService } from '../../../core/services/sale.service';
 import { CustomerService } from '../../../core/services/customer.service';
 import { InventoryService } from '../../../core/services/inventory.service';
+import { ConfigService } from '../../../core/services/config.service';
 import { Customer } from '../../../core/models/customer';
 import { InventoryItem } from '../../../core/models/inventory';
-import { SaleItemRow, PaymentMethod } from '../../../core/models/sale';
+import { SaleItemRow, PaymentMethod, StockWarning } from '../../../core/models/sale';
 import { PageHeaderComponent, Breadcrumb } from '../../../shared/components/page-header/page-header.component';
 import { LkrCurrencyPipe } from '../../../shared/pipes/lkr-currency.pipe';
 
@@ -34,6 +35,11 @@ export class NewSaleComponent implements OnInit {
   dataLoading = signal(true);
   error = signal<string | null>(null);
   stockErrors = signal<Record<number, string>>({});
+
+  // ── Selling below stock (admin setting) ──
+  allowNegativeStock = signal(false);
+  stockNotes         = signal<Record<number, string>>({});   // amber notes, not errors
+  savedWarnings      = signal<StockWarning[] | null>(null);  // shown after a sale that took stock below zero
 
   headerForm: FormGroup;
 
@@ -121,6 +127,7 @@ export class NewSaleComponent implements OnInit {
     private saleService: SaleService,
     private customerService: CustomerService,
     private inventoryService: InventoryService,
+    private configService: ConfigService,
     private router: Router
   ) {
     this.headerForm = this.fb.group({
@@ -140,7 +147,13 @@ export class NewSaleComponent implements OnInit {
   private loadData(): void {
     this.dataLoading.set(true);
     let done = 0;
-    const check = () => { if (++done === 2) this.dataLoading.set(false); };
+    const check = () => { if (++done === 3) this.dataLoading.set(false); };
+
+    this.configService.getPosSettings().subscribe(s => {
+      this.allowNegativeStock.set(s.allowNegativeStock);
+      this.rows().forEach((_, i) => this.validateStock(i));
+      check();
+    });
 
     this.customerService.getAll().subscribe({
       next: res => { this.customers.set(res.data); check(); },
@@ -284,18 +297,28 @@ export class NewSaleComponent implements OnInit {
     if (!row.packTypeId) return;
 
     const errors = { ...this.stockErrors() };
+    const notes = { ...this.stockNotes() };
+    delete errors[index];
+    delete notes[index];
     if (row.qty > row.availableStock) {
-      errors[index] = `Only ${row.availableStock} packs available`;
-    } else {
-      delete errors[index];
+      if (this.allowNegativeStock()) {
+        // allowed: only warn that the stock will go below zero
+        notes[index] = `Stock will go to ${row.availableStock - row.qty}`;
+      } else {
+        errors[index] = `Only ${row.availableStock} packs available`;
+      }
     }
     this.stockErrors.set(errors);
+    this.stockNotes.set(notes);
   }
 
   private clearStockError(index: number): void {
     const errors = { ...this.stockErrors() };
+    const notes = { ...this.stockNotes() };
     delete errors[index];
+    delete notes[index];
     this.stockErrors.set(errors);
+    this.stockNotes.set(notes);
   }
 
   getAvailablePacks(currentIndex: number): InventoryItem[] {
@@ -330,6 +353,12 @@ export class NewSaleComponent implements OnInit {
     }).subscribe({
       next: res => {
         this.loading.set(false);
+        const warnings = res.data?.stockWarnings ?? [];
+        if (res.data?.soldBelowStock && warnings.length > 0) {
+          // sale is saved - tell the user which stock went below zero before leaving
+          this.savedWarnings.set(warnings);
+          return;
+        }
         this.router.navigate(['/sales']);
       },
       error: err => {
@@ -338,6 +367,10 @@ export class NewSaleComponent implements OnInit {
       }
     });
   }
+  goToSales(): void {
+    this.router.navigate(['/sales']);
+  }
+
   onCancel(): void {
     this.router.navigate(['/sales']);
   }

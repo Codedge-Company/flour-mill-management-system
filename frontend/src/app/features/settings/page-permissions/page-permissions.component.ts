@@ -4,11 +4,12 @@ import { FormsModule } from '@angular/forms';
 import { ButtonModule } from 'primeng/button';
 import { PermissionService } from '../../../core/services/permission.service';
 import { PageDef, RolePermission } from '../../../core/models/page-permission';
+import { PosSettingsComponent } from '../pos-settings/pos-settings.component';
 
 @Component({
   selector: 'app-page-permissions',
   standalone: true,
-  imports: [CommonModule, FormsModule, ButtonModule], // ToastModule removed
+  imports: [CommonModule, FormsModule, ButtonModule, PosSettingsComponent], // ToastModule removed
   templateUrl: './page-permissions.component.html',
   styleUrl: './page-permissions.component.css',
 })

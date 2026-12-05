@@ -42,3 +42,12 @@
   gap: 8px;
   flex-wrap: wrap;
 }
+.page-header-left { min-width: 0; }
+.page-title { line-height: 1.25; overflow-wrap: anywhere; }
+
+@media (max-width: 768px) {
+  .page-header { margin-bottom: 16px; gap: 12px; }
+  .page-title { font-size: 18px; }
+  .page-header-actions { width: 100%; }
+  .page-header-actions > * { flex: 1 1 auto; justify-content: center; }
+}

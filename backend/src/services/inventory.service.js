@@ -1,5 +1,6 @@
 const Inventory = require('../models/Inventory');
 const StockThreshold = require('../models/StockThreshold');
+const { logStock } = require('../utils/stockOps');
 const CostHistory = require('../models/CostHistory');
 const Notification = require('../models/Notification');
 const PackType = require('../models/PackType');
@@ -119,6 +120,8 @@ const update = async (pack_type_id, body, userId) => {
     isCorrection = true;
   }
 
+  const beforeDoc = isCorrection ? await Inventory.findOne({ pack_type_id }).select('stock_qty').lean() : null;
+
   const inv = await Inventory.findOneAndUpdate(
     { pack_type_id },
     mongoUpdate,
@@ -126,6 +129,18 @@ const update = async (pack_type_id, body, userId) => {
   ).populate('pack_type_id', 'pack_name weight_kg is_active').lean();
 
   if (!inv) throw Object.assign(new Error('Inventory record not found'), { statusCode: 404 });
+
+  // stock log (never throws)
+  {
+    const after = inv.stock_qty ?? 0;
+    const before = isCorrection ? (beforeDoc?.stock_qty ?? after) : after - Number(add_qty);
+    await logStock({
+      pack_type_id: inv.pack_type_id?._id ?? pack_type_id,
+      type: isCorrection ? 'manual_set' : 'manual_add',
+      qty_change: after - before, stock_before: before, stock_after: after,
+      note: isCorrection ? reason : '', user_id: userId || null,
+    });
+  }
 
   if (isCorrection) {
     console.info(

@@ -12,6 +12,8 @@ const costService = require('./cost.service');
 const { calculateProfit } = require('../utils/calculateProfit');
 const { generateSequence } = require('../utils/sequence');
 const Payment = require('../models/Payment');
+const advanceService = require('./advance.service');
+const { deductStock, restoreStock } = require('../utils/stockOps');
 const { notifyLowStock, sendWhatsApp, sendWhatsAppDocument } = require('./whatsapp.service');
 const { formatPhoneForWhatsApp } = require('../utils/phone');
 const invoicePrinterService = require('./invoicePrinter.service');
@@ -57,7 +59,7 @@ const triggerLowStockNotification = async (pack_type_id, newStockQty) => {
 };
 // ── Create ────────────────────────────────────────────────────────────────────
 
-const createSale = async ({ customer_id, payment_method, sale_datetime, items, use_default_price = false }, user) => {
+const createSale = async ({ customer_id, payment_method, sale_datetime, items, use_default_price = false, advance_amount = 0 }, user) => {
     if (!items || items.length === 0)
         throw Object.assign(new Error('Sale must have at least one item'), { statusCode: 422 });
 
@@ -67,11 +69,8 @@ const createSale = async ({ customer_id, payment_method, sale_datetime, items, u
     for (const item of items) {
         const { pack_type_id, qty, unit_price_sold: manualPrice } = item;
 
-        const inventory = await Inventory.findOne({ pack_type_id });
-        if (!inventory) throw new Error(`No inventory found for pack type ${pack_type_id}`);
-        if (inventory.stock_qty < qty)
-            throw new Error(`Insufficient stock for ${pack_type_id}. Available: ${inventory.stock_qty}`);
-
+        // Stock is checked and deducted atomically further down (deductStock), which also
+        // honours the "allow selling below stock" setting.
         let unit_price_sold;
 
         if (!use_default_price) {
@@ -94,29 +93,69 @@ const createSale = async ({ customer_id, payment_method, sale_datetime, items, u
     }
 
     const total_profit = parseFloat((total_revenue - total_cost).toFixed(2));
+
+    // Using the customer's advance on this sale (CREDIT sales only) - checked BEFORE anything is saved
+    const advanceToUse = Number(advance_amount) || 0;
+    if (advanceToUse > 0) {
+        if (payment_method !== 'CREDIT')
+            throw Object.assign(new Error('Advance can only be used on CREDIT sales'), { statusCode: 422 });
+        if (advanceToUse > total_revenue + 0.001)
+            throw Object.assign(new Error('Advance amount is more than the sale total'), { statusCode: 422 });
+        const available = await advanceService.getBalance(customer_id);
+        if (advanceToUse > available + 0.001)
+            throw Object.assign(new Error(`Advance amount exceeds the customer's advance balance (LKR ${available.toFixed(2)})`), { statusCode: 422 });
+    }
+
     const sale_no = await generateSequence('SALE');
     const payment_status = derivePaymentStatus(payment_method);
+    const saleId = new mongoose.Types.ObjectId();
 
-    const sale = await Sale.create({
-        sale_no,
-        customer_id,
-        created_by_user_id: user._id,
-        payment_method,
-        payment_status,
-        sale_datetime: resolveSaleDatetime(sale_datetime),
-        total_revenue,
-        total_cost,
-        total_profit,
-        items: resolvedItems
+    // Deduct stock first (atomic). OFF: rejects when stock is not enough. ON: may go below zero.
+    const stock = await deductStock(resolvedItems, {
+        type: 'sale', ref_type: 'Sale', ref_id: saleId, ref_no: sale_no, user_id: user._id,
     });
 
+    let sale;
+    try {
+        sale = await Sale.create({
+            _id: saleId,
+            sale_no,
+            customer_id,
+            created_by_user_id: user._id,
+            payment_method,
+            payment_status,
+            sale_datetime: resolveSaleDatetime(sale_datetime),
+            total_revenue,
+            total_cost,
+            total_profit,
+            items: resolvedItems,
+            sold_below_stock: stock.warnings.length > 0,
+            stockWarnings: stock.warnings,
+        });
+    } catch (err) {
+        // the sale could not be saved - give the stock back
+        await restoreStock(resolvedItems, { type: 'sale_cancel', ref_type: 'Sale', ref_id: saleId, ref_no: sale_no, note: 'sale save failed' });
+        throw err;
+    }
+
     for (const ri of resolvedItems) {
-        await Inventory.findOneAndUpdate(
-            { pack_type_id: ri.pack_type_id },
-            { $inc: { stock_qty: -ri.qty }, last_updated_at: new Date() }
-        );
-        const currentInventory = await Inventory.findOne({ pack_type_id: ri.pack_type_id });
-        await triggerLowStockNotification(ri.pack_type_id, currentInventory.stock_qty);
+        const left = stock.after[String(ri.pack_type_id)];
+        if (left !== undefined) {
+            try { await triggerLowStockNotification(ri.pack_type_id, left); }
+            catch (err) { console.error('[LowStock] notify error:', err.message); }
+        }
+    }
+
+    if (advanceToUse > 0) {
+        try {
+            // lazy require: payment.service is only needed here
+            await require('./payment.service').applyAdvance(
+                { customer_id, amount: advanceToUse, sale_ids: [sale._id], notifyCustomer: false }, user
+            );
+        } catch (err) {
+            // the sale itself is saved; it simply stays pending and the advance is untouched
+            console.error('[Advance] could not apply advance to', sale.sale_no, '-', err.message);
+        }
     }
 
     return Sale.findById(sale._id)
@@ -153,27 +192,37 @@ const cancelSale = async (id) => {
     if (!sale) throw Object.assign(new Error('Sale not found'), { statusCode: 404 });
     if (sale.status === 'CANCELLED') throw Object.assign(new Error('Sale is already cancelled'), { statusCode: 409 });
 
-    for (const item of sale.items) {
-        await Inventory.findOneAndUpdate(
-            { pack_type_id: item.pack_type_id },
-            { $inc: { stock_qty: item.qty }, last_updated_at: new Date() }
-        );
-    }
+    // Claim the cancel atomically: only one request can flip SAVED -> CANCELLED,
+    // so the stock below is given back exactly once.
+    const claimed = await Sale.findOneAndUpdate(
+        { _id: id, status: { $ne: 'CANCELLED' } },
+        { $set: { status: 'CANCELLED', payment_status: 'PAID' } },
+        { new: true }
+    );
+    if (!claimed) throw Object.assign(new Error('Sale is already cancelled'), { statusCode: 409 });
 
+    await restoreStock(claimed.items, {
+        type: 'sale_cancel', ref_type: 'Sale', ref_id: claimed._id, ref_no: claimed.sale_no,
+    });
+
+    await advanceService.releaseForSale(id);   // advance used on this sale goes back to the customer
     await Payment.deleteMany({ sale_id: id });
-    sale.status = 'CANCELLED';
-    sale.payment_status = 'PAID';
-    await sale.save();
-    return sale.populate('customer_id items.pack_type_id');
+    return claimed.populate('customer_id items.pack_type_id');
 };
 
 // ── Delete ────────────────────────────────────────────────────────────────────
 
 const remove = async (id) => {
-    const sale = await Sale.findById(id);
+    // findOneAndDelete is atomic, so the stock is given back only once
+    const sale = await Sale.findOneAndDelete({ _id: id });
     if (!sale) throw Object.assign(new Error('Sale not found'), { statusCode: 404 });
+    if (sale.status !== 'CANCELLED') {
+        await restoreStock(sale.items, {
+            type: 'sale_delete', ref_type: 'Sale', ref_id: sale._id, ref_no: sale.sale_no,
+        });
+    }
+    await advanceService.releaseForSale(id);
     await Payment.deleteMany({ sale_id: id });
-    await Sale.findByIdAndDelete(id);
 };
 
 // ── Get all (for reports) ─────────────────────────────────────────────────────
@@ -380,27 +429,11 @@ const updateSale = async (id, { customer_id, payment_method, sale_datetime, item
     if (sale.status === 'CANCELLED')
         throw Object.assign(new Error('Cannot edit a cancelled sale'), { statusCode: 400 });
 
-    for (const oldItem of sale.items) {
-        await Inventory.findOneAndUpdate(
-            { pack_type_id: oldItem.pack_type_id },
-            { $inc: { stock_qty: oldItem.qty }, last_updated_at: new Date() }
-        );
-    }
-
     let total_revenue = 0, total_cost = 0;
     const newItems = [];
 
     for (const item of items) {
         const { pack_type_id, qty, unit_price_sold } = item;
-        const inventory = await Inventory.findOne({ pack_type_id });
-
-        if (!inventory)
-            throw Object.assign(new Error(`No inventory found for pack ${pack_type_id}`), { statusCode: 400 });
-        if (inventory.stock_qty < qty)
-            throw Object.assign(
-                new Error(`Insufficient stock for ${pack_type_id}. Available: ${inventory.stock_qty}`),
-                { statusCode: 400 }
-            );
 
         const unit_cost_at_sale = await costService.getLatestCost(pack_type_id);
         const { line_revenue, line_cost, line_profit } = calculateProfit(qty, unit_price_sold, unit_cost_at_sale);
@@ -411,14 +444,29 @@ const updateSale = async (id, { customer_id, payment_method, sale_datetime, item
 
     const total_profit = parseFloat((total_revenue - total_cost).toFixed(2));
 
-    for (const ni of newItems) {
-        await Inventory.findOneAndUpdate(
-            { pack_type_id: ni.pack_type_id },
-            { $inc: { stock_qty: -ni.qty }, last_updated_at: new Date() }
-        );
-        const currentInventory = await Inventory.findOne({ pack_type_id: ni.pack_type_id });
-        await triggerLowStockNotification(ni.pack_type_id, currentInventory.stock_qty);
+    // Give the old quantities back, then take the new ones. If the new ones are refused
+    // (not enough stock and the setting is OFF) the old quantities are taken again.
+    const refInfo = { type: 'sale_edit', ref_type: 'Sale', ref_id: sale._id, ref_no: sale.sale_no };
+    const oldLines = sale.items.map(i => ({ pack_type_id: i.pack_type_id, qty: i.qty }));
+    await restoreStock(oldLines, { ...refInfo, note: 'edit: old quantities returned' });
+
+    let stock;
+    try {
+        stock = await deductStock(newItems, refInfo);
+    } catch (err) {
+        await deductStock(oldLines, { ...refInfo, allowNegative: true, note: 'edit refused: reverted' });
+        throw err;
     }
+
+    for (const ni of newItems) {
+        const left = stock.after[String(ni.pack_type_id)];
+        if (left !== undefined) {
+            try { await triggerLowStockNotification(ni.pack_type_id, left); }
+            catch (e) { console.error('[LowStock] notify error:', e.message); }
+        }
+    }
+    sale.sold_below_stock = stock.warnings.length > 0;
+    sale.stockWarnings = stock.warnings;
 
     const oldPaymentMethod = sale.payment_method?.toString();
 

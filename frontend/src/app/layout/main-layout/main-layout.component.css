@@ -15,7 +15,10 @@
 }
 
 /* ─── Layout shell ───────────────────────────────────────────────────────── */
+/* --sb-w is the REAL sidebar width at this screen size (matches sidebar.component.css),
+   so the content never sits under the sidebar on tablets or very wide screens. */
 .layout {
+  --sb-w: 260px;
   display: flex;
   min-height: 100vh;
   background: var(--bg-base);
@@ -28,18 +31,20 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  margin-left: var(--sidebar-w);
+  margin-left: var(--sb-w);
   transition: margin-left var(--transition);
 }
 
-.layout.sidebar-collapsed .layout-right {
-  margin-left: var(--sidebar-w-collapsed);
-}
+.layout.sidebar-collapsed { --sb-w: 72px; }
 
 /* ─── Content area ───────────────────────────────────────────────────────── */
 .layout-content {
   flex: 1;
-  padding: 20px;
+  width: 100%;
+  max-width: 1760px;               /* keeps very wide monitors readable */
+  margin: 0 auto;
+  padding: clamp(12px, 1.8vw, 28px);
+  padding-bottom: calc(clamp(12px, 1.8vw, 28px) + env(safe-area-inset-bottom, 0px));
   overflow-x: hidden;
 }
 
@@ -81,15 +86,24 @@
 
 /* ═══ RESPONSIVE ════════════════════════════════════════════════════════════ */
 
+@media (min-width: 1440px) {
+  .layout { --sb-w: 280px; }
+  .layout.sidebar-collapsed { --sb-w: 80px; }
+}
+
 @media (max-width: 1024px) {
-  .layout-right {
-    margin-left: var(--sidebar-w-collapsed);
-  }
+  .layout { --sb-w: 240px; }
+  .layout.sidebar-collapsed { --sb-w: 68px; }
 }
 
 @media (max-width: 768px) {
   .layout-right {
     margin-left: 0 !important;
+  }
+
+  .layout-content {
+    padding-left: max(12px, env(safe-area-inset-left, 0px));
+    padding-right: max(12px, env(safe-area-inset-right, 0px));
   }
 
   .mobile-backdrop {

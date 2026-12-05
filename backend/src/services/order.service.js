@@ -1,8 +1,10 @@
 // services/order.service.js
+const mongoose = require('mongoose');
 const Order = require('../models/Order');
 const Sale = require('../models/Sale');
 const Inventory = require('../models/Inventory');
 const StockThreshold = require('../models/StockThreshold');
+const { deductStock, restoreStock } = require('../utils/stockOps');
 const User = require('../models/User');
 const { generateSequence } = require('../utils/sequence');
 const costService = require('./cost.service');
@@ -126,17 +128,8 @@ const markDone = async (id, user) => {
   if (order.status === 'COMPLETED')
     throw Object.assign(new Error('Order is already completed'), { statusCode: 409 });
 
-  // ── Validate stock ──────────────────────────────────────────────
-  for (const item of order.items) {
-    const packTypeId = item.pack_type_id._id || item.pack_type_id;
-    const inv = await Inventory.findOne({ pack_type_id: packTypeId });
-    if (!inv) throw Object.assign(new Error(`No inventory found for a pack in this order`), { statusCode: 400 });
-    if (inv.stock_qty < item.qty)
-      throw Object.assign(
-        new Error(`Insufficient stock for ${item.pack_type_id.pack_name ?? 'a pack'}. Available: ${inv.stock_qty}, needed: ${item.qty}`),
-        { statusCode: 400 }
-      );
-  }
+  // Stock is checked and deducted atomically below (deductStock), which also honours the
+  // "allow selling below stock" setting.
 
   let total_revenue = 0, total_cost = 0;
   const saleItems = [];
@@ -163,30 +156,39 @@ const markDone = async (id, user) => {
   const payment_status = order.payment_method === 'CREDIT' ? 'PENDING' : 'PAID';
   const sale_no = await generateSequence('SALE');
 
-  // ✅ Use the extracted userId
-  const sale = await Sale.create({
-    sale_no,
-    customer_id: order.customer_id,
-    created_by_user_id: userId,          // <── USE EXTRACTED ID
-    payment_method: order.payment_method,
-    payment_status,
-    sale_datetime: new Date(),
-    total_revenue,
-    total_cost,
-    total_profit,
-    items: saleItems,
+  const saleId = new mongoose.Types.ObjectId();
+
+  // ── Deduct stock (atomic, setting-aware) ──────────────────────────
+  const stock = await deductStock(saleItems, {
+    type: 'order_complete', ref_type: 'Sale', ref_id: saleId, ref_no: sale_no, user_id: userId,
   });
 
-  // ── Deduct stock ──────────────────────────────────────────────────
+  // ✅ Use the extracted userId
+  let sale;
+  try {
+    sale = await Sale.create({
+      _id: saleId,
+      sale_no,
+      customer_id: order.customer_id,
+      created_by_user_id: userId,          // <── USE EXTRACTED ID
+      payment_method: order.payment_method,
+      payment_status,
+      sale_datetime: new Date(),
+      total_revenue,
+      total_cost,
+      total_profit,
+      items: saleItems,
+      sold_below_stock: stock.warnings.length > 0,
+      stockWarnings: stock.warnings,
+    });
+  } catch (err) {
+    await restoreStock(saleItems, { type: 'sale_cancel', ref_type: 'Sale', ref_id: saleId, ref_no: sale_no, note: 'order sale save failed' });
+    throw err;
+  }
+
   for (const si of saleItems) {
-    await Inventory.findOneAndUpdate(
-      { pack_type_id: si.pack_type_id },
-      { $inc: { stock_qty: -si.qty }, last_updated_at: new Date() }
-    );
-    const currentInventory = await Inventory.findOne({ pack_type_id: si.pack_type_id });
-    if (currentInventory) {
-      triggerLowStockNotification(si.pack_type_id, currentInventory.stock_qty).catch(() => { });
-    }
+    const left = stock.after[String(si.pack_type_id)];
+    if (left !== undefined) triggerLowStockNotification(si.pack_type_id, left).catch(() => { });
   }
 
   // ✅ Mark order as completed with userId

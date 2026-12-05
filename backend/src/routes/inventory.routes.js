@@ -10,6 +10,7 @@ router.put('/:pack_type_id', inventoryController.updateInventory);
 
 // ── AUTHENTICATED (must be declared AFTER the public routes) ──
 router.use(authenticate);
+router.get('/log/list', inventoryController.getStockLog);   // before /:pack_type_id
 router.get('/:pack_type_id', inventoryController.getInventoryByPackType);
 router.post('/', authorizeRole('ADMIN'), inventoryController.createInventory);
 router.patch('/:pack_type_id', inventoryController.updateInventory);

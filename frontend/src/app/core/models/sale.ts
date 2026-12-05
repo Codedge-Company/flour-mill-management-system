@@ -17,6 +17,13 @@ export interface SaleItem {
   lineProfit:     number;
 }
 
+export interface StockWarning {
+  name:        string;
+  requested:   number;
+  stockBefore: number;
+  stockAfter:  number;
+}
+
 export interface Sale {
   saleId:            string;
   saleNo:            string;
@@ -32,6 +39,8 @@ export interface Sale {
   totalCost:         number;
   totalProfit:       number;
   totalPaid:         number | null;   // sum of all Payment records for this sale
+  soldBelowStock?:   boolean;         // true when stock went below zero on this sale
+  stockWarnings?:    StockWarning[];
   items:             SaleItem[];
 }
 

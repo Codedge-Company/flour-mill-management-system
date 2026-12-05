@@ -306,6 +306,9 @@
               <span [class]="(sale.paymentStatus | statusBadge).cssClass">
                 {{ (sale.paymentStatus | statusBadge).label }}
               </span>
+              @if (sale.soldBelowStock) {
+              <span class="below-stock-chip" title="Stock went below zero on this sale">Below stock</span>
+              }
             </td>
             <!-- Credit Progress -->
             <td class="credit-progress-cell">

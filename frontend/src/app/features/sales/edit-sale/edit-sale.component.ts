@@ -8,6 +8,7 @@ import { forkJoin } from 'rxjs';
 import { SaleService } from '../../../core/services/sale.service';
 import { CustomerService } from '../../../core/services/customer.service';
 import { InventoryService } from '../../../core/services/inventory.service';
+import { ConfigService } from '../../../core/services/config.service';
 import { Payment, AddPaymentRequest } from '../../../core/models/payment.model';
 import { Customer } from '../../../core/models/customer';
 import { InventoryItem } from '../../../core/models/inventory';
@@ -38,6 +39,8 @@ export class EditSaleComponent implements OnInit {
   dataLoading = signal(true);
   error = signal<string | null>(null);
   stockErrors = signal<Record<number, string>>({});
+  allowNegativeStock = signal(false);                       // admin setting: selling below stock
+  stockNotes = signal<Record<number, string>>({});          // amber notes, not errors
 
   // ── Payment tracking ───────────────────────────────────────────────────────
   payments = signal<Payment[]>([]);
@@ -115,6 +118,7 @@ export class EditSaleComponent implements OnInit {
     private saleService: SaleService,
     private customerService: CustomerService,
     private inventoryService: InventoryService,
+    private configService: ConfigService,
     private paymentService: PaymentApiService,
     private router: Router,
     private route: ActivatedRoute,
@@ -130,6 +134,11 @@ export class EditSaleComponent implements OnInit {
   ngOnInit(): void {
     this.saleId = this.route.snapshot.paramMap.get('id') ?? '';
     this.newPaymentDate.set(this.todayDateString());
+
+    this.configService.getPosSettings().subscribe(s => {
+      this.allowNegativeStock.set(s.allowNegativeStock);
+      this.rows().forEach((_, i) => this.validateStock(i));
+    });
 
     forkJoin({
       customers: this.customerService.getAll(),
@@ -425,18 +434,27 @@ export class EditSaleComponent implements OnInit {
     const row = this.rows()[index];
     if (!row.packTypeId) return;
     const errors = { ...this.stockErrors() };
+    const notes = { ...this.stockNotes() };
+    delete errors[index];
+    delete notes[index];
     if (row.qty > row.availableStock) {
-      errors[index] = `Only ${row.availableStock} packs available`;
-    } else {
-      delete errors[index];
+      if (this.allowNegativeStock()) {
+        notes[index] = `Stock will go to ${row.availableStock - row.qty}`;
+      } else {
+        errors[index] = `Only ${row.availableStock} packs available`;
+      }
     }
     this.stockErrors.set(errors);
+    this.stockNotes.set(notes);
   }
 
   private clearStockError(index: number): void {
     const errors = { ...this.stockErrors() };
+    const notes = { ...this.stockNotes() };
     delete errors[index];
+    delete notes[index];
     this.stockErrors.set(errors);
+    this.stockNotes.set(notes);
   }
   get isAdmin(): boolean {
     return this.authService.currentUser()?.role === 'ADMIN';

@@ -18,7 +18,12 @@ export class MainLayoutComponent {
   /** Mobile drawer open state (separate from desktop collapse) */
   mobileOpen = signal(false);
 
-  constructor(readonly loadingService: LoadingService) {}
+  constructor(readonly loadingService: LoadingService) {
+    // Tablets (769-1024px): start with the compact icon sidebar. Guarded for server rendering.
+    if (typeof window !== 'undefined' && window.innerWidth > 768 && window.innerWidth <= 1024) {
+      this.sidebarCollapsed.set(true);
+    }
+  }
 
   toggleSidebar(): void {
     if (window.innerWidth <= 768) {

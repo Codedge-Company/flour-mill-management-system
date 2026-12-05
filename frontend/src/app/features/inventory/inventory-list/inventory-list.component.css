@@ -1109,3 +1109,4 @@
   flex: 1;
   padding: 0 24px 24px;
 }
+.neg-stock-note { display: block; margin-top: 4px; font-size: 11.5px; font-weight: 600; color: #dc2626; }

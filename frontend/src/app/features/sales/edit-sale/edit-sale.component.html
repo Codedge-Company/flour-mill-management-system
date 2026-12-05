@@ -346,6 +346,8 @@
                                     </select>
                                     @if (hasStockError(i)) {
                                     <span class="stock-error">{{ getStockError(i) }}</span>
+                                    } @else if (stockNotes()[i]) {
+                                    <span class="stock-note">{{ stockNotes()[i] }} (allowed)</span>
                                     }
                                 </td>
 
@@ -360,7 +362,7 @@
                                         (change)="onPriceChange(i, +$any($event.target).value)" />
                                 </td>
 
-                                <td class="num-col stock-col" [class.low-stock]="isLowStock(row)">
+                                <td class="num-col stock-col" [class.low-stock]="isLowStock(row)" [class.neg-stock]="row.availableStock < 0">
                                     {{ row.availableStock }}
                                 </td>
 

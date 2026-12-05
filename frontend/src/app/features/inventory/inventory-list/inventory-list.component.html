@@ -273,6 +273,9 @@
             {{ item.stockQty }}
             <span class="metric-unit">packs</span>
           </div>
+          @if (item.stockQty < 0) {
+          <span class="neg-stock-note">Negative stock: {{ -item.stockQty }} packs sold above stock</span>
+          }
         </div>
         <div class="metric-box">
           <span class="metric-label">Min. Threshold</span>

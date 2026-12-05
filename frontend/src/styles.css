@@ -44,6 +44,8 @@
 /* ─── Reset ─── */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
 html, body {
   height: 100%;
   font-family: 'Inter', sans-serif;
@@ -324,4 +326,70 @@ td { padding: 10px 14px; color: var(--text-primary); }
   background-color: #fff7ed;
   color: #9a3412;
   border: 1px solid #fed7aa;
+}
+
+/* ═══ Professional polish + responsive (all screen sizes) ═══════════════════ */
+
+/* Consistent keyboard focus ring */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+img, video { max-width: 100%; height: auto; }
+
+/* Long names / codes never break the layout */
+.card, .modal, td, th { overflow-wrap: anywhere; }
+td.nowrap, th, .btn { overflow-wrap: normal; }
+
+/* Wide tables scroll inside their card, smoothly on touch screens */
+.table-wrapper { -webkit-overflow-scrolling: touch; }
+
+/* Modals never taller than the screen */
+.modal { max-height: calc(100dvh - 32px); overflow-y: auto; }
+
+/* Large monitors: a little more room inside cards */
+@media (min-width: 1440px) {
+  html, body { font-size: 15px; }
+  .card { padding: 24px; }
+}
+
+/* Tablets */
+@media (max-width: 1024px) {
+  td { padding: 9px 12px; }
+  thead th { padding: 9px 12px; }
+}
+
+/* Phones */
+@media (max-width: 768px) {
+  .card { padding: 16px; }
+  td { padding: 8px 10px; }
+  thead th { padding: 8px 10px; }
+
+  /* 16px inputs stop iOS Safari from zooming the page when a field is focused */
+  .form-control, input, select, textarea { font-size: 16px; }
+
+  /* comfortable touch targets */
+  .btn { min-height: 38px; }
+  .btn-sm { min-height: 34px; }
+  .btn-icon { min-width: 36px; min-height: 36px; }
+
+  .modal-header { padding: 14px 16px; }
+  .modal-body   { padding: 16px; }
+  .modal-footer { padding: 12px 16px; flex-wrap: wrap; }
+  .modal-footer .btn { flex: 1 1 auto; justify-content: center; }
+}
+
+@media (max-width: 480px) {
+  .card { padding: 14px; border-radius: var(--radius-md); }
+  .modal-overlay { padding: 8px; align-items: flex-end; }
+  .modal { border-radius: var(--radius-xl) var(--radius-xl) 0 0; max-width: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}
+
+@media print {
+  .no-print { display: none !important; }
 }

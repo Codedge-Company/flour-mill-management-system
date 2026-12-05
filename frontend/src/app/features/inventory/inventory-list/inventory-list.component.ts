@@ -158,7 +158,7 @@ export class InventoryListComponent implements OnInit {
 
   // ── Helpers ───────────────────────────────────────────────────────
   getStockStatus(item: InventoryItem): 'ok' | 'low' | 'out' {
-    if (item.stockQty === 0) return 'out';
+    if (item.stockQty <= 0) return 'out';
     if (item.isLowStock) return 'low';
     return 'ok';
   }
@@ -176,7 +176,7 @@ export class InventoryListComponent implements OnInit {
    * Scale: max = 3× threshold OR current stock, whichever is greater.
    */
   getBarPercent(item: InventoryItem): number {
-    if (item.stockQty === 0) return 0;
+    if (item.stockQty <= 0) return 0;
     const max = Math.max(item.threshold * 3, item.stockQty);
     return Math.min(100, (item.stockQty / max) * 100);
   }

@@ -66,6 +66,11 @@ export class SaleService {
       totalCost: raw.total_cost ?? 0,
       totalProfit: raw.total_profit ?? 0,
       totalPaid: raw.total_paid ?? 0,
+      soldBelowStock: raw.sold_below_stock === true,
+      stockWarnings: (raw.stockWarnings ?? []).map((w: any) => ({
+        name: w.name ?? '', requested: w.requested ?? 0,
+        stockBefore: w.stockBefore ?? 0, stockAfter: w.stockAfter ?? 0,
+      })),
       items: (raw.items ?? []).map((item: any) => ({
         saleItemId: item._id,
         packTypeId: item.pack_type_id?._id || item.pack_type_id,

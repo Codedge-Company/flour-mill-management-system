@@ -463,3 +463,8 @@
     stroke: var(--warning, #d97706);
   }
 }
+.below-stock-chip {
+  display: inline-block; margin-left: 6px; padding: 2px 8px; border-radius: 4px;
+  font-size: 11px; font-weight: 600; white-space: nowrap;
+  color: #92400e; background: #fffbeb; border: 1px solid #fde68a;
+}

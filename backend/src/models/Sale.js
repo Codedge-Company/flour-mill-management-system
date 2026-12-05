@@ -49,6 +49,17 @@ const saleSchema = new mongoose.Schema({
     total_cost:    { type: Number, default: 0 },
     total_profit:  { type: Number, default: 0 },
     items:         [saleItemSchema],
+
+    // ── Sold below stock (only when the "allow selling below stock" setting is ON) ──
+    sold_below_stock: { type: Boolean, default: false },
+    stockWarnings: [{
+        _id: false,
+        pack_type_id: { type: mongoose.Schema.Types.ObjectId, ref: 'PackType' },
+        name:         String,
+        requested:    Number,
+        stockBefore:  Number,
+        stockAfter:   Number,
+    }],
 });
 
 saleSchema.index({ sale_datetime: -1 });
