@@ -290,3 +290,6 @@ textarea.form-control { height: auto; padding: 10px 12px; resize: vertical; line
   .page-header { flex-direction: column; gap: 10px; }
   .breadcrumb { display: none; }
 }
+.walkin-check { display: flex; align-items: center; gap: 10px; font-size: .92rem; color: #1e293b; cursor: pointer; }
+.walkin-check input { width: 16px; height: 16px; }
+.walkin-help { display: block; margin: 4px 0 0 26px; font-size: .8rem; color: #64748b; }

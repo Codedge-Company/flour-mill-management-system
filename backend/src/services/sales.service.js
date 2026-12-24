@@ -59,7 +59,9 @@ const triggerLowStockNotification = async (pack_type_id, newStockQty) => {
 };
 // ── Create ────────────────────────────────────────────────────────────────────
 
-const createSale = async ({ customer_id, payment_method, sale_datetime, items, use_default_price = false, advance_amount = 0 }, user) => {
+// external:    extra fields saved on the sale (MillEdge Cash: external_ref, source, source_note)
+// force_stock: always take the stock, even below zero (the money was already taken at the counter)
+const createSale = async ({ customer_id, payment_method, sale_datetime, items, use_default_price = false, advance_amount = 0, external = null, force_stock = false }, user) => {
     if (!items || items.length === 0)
         throw Object.assign(new Error('Sale must have at least one item'), { statusCode: 422 });
 
@@ -113,6 +115,7 @@ const createSale = async ({ customer_id, payment_method, sale_datetime, items, u
     // Deduct stock first (atomic). OFF: rejects when stock is not enough. ON: may go below zero.
     const stock = await deductStock(resolvedItems, {
         type: 'sale', ref_type: 'Sale', ref_id: saleId, ref_no: sale_no, user_id: user._id,
+        ...(force_stock ? { allowNegative: true } : {}),
     });
 
     let sale;
@@ -131,6 +134,7 @@ const createSale = async ({ customer_id, payment_method, sale_datetime, items, u
             items: resolvedItems,
             sold_below_stock: stock.warnings.length > 0,
             stockWarnings: stock.warnings,
+            ...(external || {}),
         });
     } catch (err) {
         // the sale could not be saved - give the stock back

@@ -18,14 +18,16 @@ const getById = async (id) => {
   return customer;
 };
 
-const create = async ({ name, phone, address, notes }) => {
+const create = async ({ name, phone, address, notes, is_walk_in }) => {
   const customer_code = await generateCustomerId();
-  return Customer.create({ customer_code, name, phone, address, notes });
+  return Customer.create({ customer_code, name, phone, address, notes, is_walk_in: is_walk_in === true });
 };
 
-const update = async (id, { name, phone, address, notes }) => {
+const update = async (id, { name, phone, address, notes, is_walk_in }) => {
+  const changes = { name, phone, address, notes };
+  if (typeof is_walk_in === 'boolean') changes.is_walk_in = is_walk_in;   // only when sent
   const customer = await Customer.findByIdAndUpdate(
-    id, { name, phone, address, notes }, { new: true, runValidators: true }
+    id, changes, { new: true, runValidators: true }
   );
   if (!customer) throw Object.assign(new Error('Customer not found'), { statusCode: 404 });
   return customer;

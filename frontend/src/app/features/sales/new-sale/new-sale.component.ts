@@ -1,5 +1,5 @@
 // src/app/features/sales/new-sale/new-sale.component.ts (updated with nextRowId, id in addRow, trackByFn removed, getCustomer, selectedCustomer)
-import { Component, OnInit, signal, computed } from '@angular/core';
+import { Component, OnInit, signal, computed, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { FormsModule } from '@angular/forms';
@@ -10,7 +10,10 @@ import { InventoryService } from '../../../core/services/inventory.service';
 import { ConfigService } from '../../../core/services/config.service';
 import { Customer } from '../../../core/models/customer';
 import { InventoryItem } from '../../../core/models/inventory';
-import { SaleItemRow, PaymentMethod, StockWarning } from '../../../core/models/sale';
+import { SaleItemRow, PaymentMethod, StockWarning, PriceUpdateResult } from '../../../core/models/sale';
+import { PermissionService } from '../../../core/services/permission.service';
+import { PriceSaveDialogComponent } from '../price-save-dialog/price-save-dialog.component';
+import { PriceEditLine, collectPriceEdits } from '../price-save-dialog/price-edits';
 import { PageHeaderComponent, Breadcrumb } from '../../../shared/components/page-header/page-header.component';
 import { LkrCurrencyPipe } from '../../../shared/pipes/lkr-currency.pipe';
 
@@ -21,6 +24,7 @@ import { LkrCurrencyPipe } from '../../../shared/pipes/lkr-currency.pipe';
     CommonModule,
     ReactiveFormsModule,
     FormsModule,
+    PriceSaveDialogComponent,
     PageHeaderComponent,
     LkrCurrencyPipe
   ],
@@ -42,6 +46,12 @@ export class NewSaleComponent implements OnInit {
   savedWarnings      = signal<StockWarning[] | null>(null);  // shown after a sale that took stock below zero
 
   headerForm: FormGroup;
+
+  // ── Save customer prices from the POS ──
+  private permissions = inject(PermissionService);
+  priceDialog  = signal<PriceEditLine[] | null>(null);   // edited lines, while the question is open
+  priceMessage = signal<PriceUpdateResult | null>(null); // shown after the sale is saved
+  saved        = signal(false);                          // sale saved, stay on the page to show messages
 
   private nextRowId = 0; // Added for unique row ids
 
@@ -78,8 +88,9 @@ export class NewSaleComponent implements OnInit {
     const rowsValid = this.hasValidRows();
     const noLoading = !this.loading();
     const noErrors = Object.keys(this.stockErrors()).length === 0;
+    const notSaved = !this.saved();
 
-    const result = formValid && rowsValid && noLoading && noErrors;
+    const result = formValid && rowsValid && noLoading && noErrors && notSaved;
 
     console.log('canSave check:', {
       formValid,
@@ -205,6 +216,7 @@ export class NewSaleComponent implements OnInit {
             packTypeId: packTypeId,
             packName: pack.packName,
             unitPriceSold: res.unitSellPrice,
+            shownPrice: res.unitSellPrice,
             unitCostAtSale: pack.currentCost,
             availableStock: pack.stockQty
           });
@@ -331,8 +343,23 @@ export class NewSaleComponent implements OnInit {
 
   // ── Submit ───────────────────────────────────────────────────────
 
+  /** Ask "Save this as the customer's price?" first when the cashier changed prices */
   onSave(): void {
     if (!this.canSave()) return;
+    const c = this.selectedCustomer();
+    const canOffer = !!c && !c.isWalkIn && this.permissions.canAccess('save-customer-prices');
+    const edits = canOffer
+      ? collectPriceEdits(this.rows(), id => this.packTypes().find(p => p.packTypeId === id)?.weightKg ?? null)
+      : [];
+    if (edits.length) { this.priceDialog.set(edits); return; }
+    this.doSave(new Set());
+  }
+
+  onPriceSaveConfirmed(rowIds: number[]): void { this.priceDialog.set(null); this.doSave(new Set(rowIds)); }
+  onPriceSaveOnlyBill(): void { this.priceDialog.set(null); this.doSave(new Set()); }
+  onPriceSaveCancelled(): void { this.priceDialog.set(null); }
+
+  private doSave(priceRowIds: Set<number>): void {
     this.error.set(null);
     this.loading.set(true);
 
@@ -348,17 +375,20 @@ export class NewSaleComponent implements OnInit {
       items: validRows.map(r => ({
         packTypeId: r.packTypeId!,
         qty: r.qty,
-        unitPriceSold: r.unitPriceSold
+        unitPriceSold: r.unitPriceSold,
+        savePrice: priceRowIds.has(r.id ?? -1)
       }))
     }).subscribe({
       next: res => {
         this.loading.set(false);
+        this.saved.set(true);
         const warnings = res.data?.stockWarnings ?? [];
-        if (res.data?.soldBelowStock && warnings.length > 0) {
-          // sale is saved - tell the user which stock went below zero before leaving
-          this.savedWarnings.set(warnings);
-          return;
-        }
+        const stay = res.data?.soldBelowStock && warnings.length > 0;
+        if (stay) this.savedWarnings.set(warnings);   // tell the user which stock went below zero
+        const pu = res.priceUpdate;
+        const showPrices = !!pu && (pu.saved.length > 0 || pu.errors.length > 0);
+        if (showPrices) this.priceMessage.set(pu!);   // the customer's new prices
+        if (stay || showPrices) return;
         this.router.navigate(['/sales']);
       },
       error: err => {

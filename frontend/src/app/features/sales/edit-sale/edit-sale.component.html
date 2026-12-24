@@ -17,6 +17,27 @@
         </div>
     </div>
 
+
+    <!-- Customer prices saved with the sale -->
+    @if (priceMessage(); as pm) {
+    <div class="price-saved-bar">
+        <div class="price-saved-text">
+            @if (pm.saved.length > 0) {
+            <strong>Sale saved. {{ selectedCustomer()?.name }}'s prices:</strong>
+            <ul>
+                @for (s of pm.saved; track s.packTypeId) {
+                <li>{{ s.packName }}: {{ s.unitPrice | lkrCurrency }}@if (s.source === 'manual' && !s.changed) { <em> (set by hand, not changed)</em> }</li>
+                }
+            </ul>
+            } @else {
+            <strong>Sale saved.</strong>
+            }
+            @for (e of pm.errors; track $index) { <div class="price-saved-error">Price not saved: {{ e }}</div> }
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" (click)="goToSales()">Go to sales</button>
+    </div>
+    }
+
     <!-- ── Top-level error ──────────────────────────────────────────────────── -->
     @if (error()) {
     <div class="alert-error-bar">
@@ -429,3 +450,12 @@
     }
 
 </div>
+
+@if (priceDialog(); as d) {
+<app-price-save-dialog
+    [customerName]="selectedCustomer()?.name ?? ''"
+    [lines]="d"
+    (saveBillAndPrices)="onPriceSaveConfirmed($event)"
+    (onlyThisBill)="onPriceSaveOnlyBill()"
+    (cancelled)="onPriceSaveCancelled()" />
+}

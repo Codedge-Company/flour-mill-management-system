@@ -1,0 +1,95 @@
+@if (isAdmin()) {
+<section class="dm-card">
+  <header class="dm-head">
+    <h3>Dot Matrix Invoice</h3>
+    <p>Epson LQ-310 on tractor-feed paper. These settings are saved on this PC only.</p>
+  </header>
+
+  <div class="dm-row">
+    <div class="dm-row-text">
+      <span class="dm-title">Print Invoice uses the dot matrix printer on this PC</span>
+      <span class="dm-help">When ON, the Print Invoice button prints a black &amp; white invoice on the dot matrix printer instead of the A4 printer.</span>
+    </div>
+    <button type="button" class="dm-switch" role="switch" [class.on]="s().enabled"
+            [attr.aria-checked]="s().enabled" (click)="toggleEnabled()" aria-label="Use dot matrix printer">
+      <span class="dm-knob"></span>
+    </button>
+  </div>
+
+  <div class="dm-logo">
+    <div class="dm-logo-box">
+      @if (logo(); as l) { <img [src]="l" alt="Invoice logo"> } @else { <span>No logo</span> }
+    </div>
+    <div class="dm-logo-text">
+      <span class="dm-title">Invoice logo</span>
+      <span class="dm-help">Printed at the top left in black &amp; white. Use a simple dark logo on a white or transparent background.</span>
+      <div class="dm-actions dm-actions-tight">
+        <label class="dm-btn dm-file">Upload logo
+          <input type="file" accept="image/png,image/jpeg,image/webp" (change)="onLogoPicked($event)" [disabled]="busy()">
+        </label>
+        @if (logo()) { <button type="button" class="dm-btn" (click)="removeLogo()" [disabled]="busy()">Remove</button> }
+      </div>
+    </div>
+  </div>
+
+  <div class="dm-grid">
+    <label class="dm-field dm-wide">
+      <span>Printer</span>
+      <div class="dm-inline">
+        <select [ngModel]="s().printerName" (ngModelChange)="setPrinter($event)">
+          <option value="">Select a printer</option>
+          @if (s().printerName && !printers().length) { <option [value]="s().printerName">{{ s().printerName }}</option> }
+          @for (p of printers(); track p.name) { <option [value]="p.name">{{ p.name }}</option> }
+        </select>
+        <button type="button" class="dm-btn" (click)="loadPrinters()" [disabled]="loadingPrinters()">Refresh</button>
+      </div>
+      @if (!listSupported()) {
+        <small>The printer list works only in the desktop app on the PC that has the printer.</small>
+      }
+    </label>
+
+    <label class="dm-field">
+      <span>Paper size</span>
+      <select [ngModel]="s().preset" (ngModelChange)="setPreset($event)">
+        <option value="full">Full page 9.5" x 11" (241 x 279 mm)</option>
+        <option value="half">Half page 9.5" x 5.5" (241 x 140 mm)</option>
+        <option value="custom">Custom (mm)</option>
+      </select>
+    </label>
+
+    @if (s().preset === 'custom') {
+      <label class="dm-field"><span>Width (mm)</span>
+        <input type="number" min="100" max="400" step="1" [ngModel]="s().widthMm" (ngModelChange)="setNum('widthMm', $event)"></label>
+      <label class="dm-field"><span>Height (mm)</span>
+        <input type="number" min="50" max="600" step="1" [ngModel]="s().heightMm" (ngModelChange)="setNum('heightMm', $event)"></label>
+    }
+
+    <label class="dm-field"><span>Move right (mm)</span>
+      <input type="number" min="-30" max="30" step="0.5" [ngModel]="s().offsetXmm" (ngModelChange)="setNum('offsetXmm', $event)"></label>
+    <label class="dm-field"><span>Move down (mm)</span>
+      <input type="number" min="-30" max="30" step="0.5" [ngModel]="s().offsetYmm" (ngModelChange)="setNum('offsetYmm', $event)"></label>
+  </div>
+  <p class="dm-help">Use a negative number to move left or up. Print the test page and check that the box is 14 mm from both sides and 20 mm below the top edge.</p>
+
+  <div class="dm-actions">
+    <button type="button" class="dm-btn" (click)="previewTest()" [disabled]="busy()">Preview test page</button>
+    <button type="button" class="dm-btn dm-primary" (click)="printTest()" [disabled]="busy()">Print test page</button>
+  </div>
+
+  @if (message(); as m) { <p class="dm-msg" [class.error]="m.type === 'error'">{{ m.text }}</p> }
+</section>
+
+@if (preview(); as pv) {
+  <div class="dm-overlay" (click)="closePreview()">
+    <div class="dm-modal" (click)="$event.stopPropagation()">
+      <div class="dm-modal-head">
+        <strong>Preview ({{ pv.widthMm }} x {{ pv.heightMm }} mm)</strong>
+        <button type="button" class="dm-btn" (click)="closePreview()">Close</button>
+      </div>
+      <div class="dm-modal-body">
+        @for (src of pv.pages; track $index) { <img [src]="src" alt="Page preview"> }
+      </div>
+    </div>
+  </div>
+}
+}

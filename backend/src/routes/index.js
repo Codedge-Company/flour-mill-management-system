@@ -29,4 +29,7 @@ router.use('/whatsapp', require('./whatsapp.routes'));
 router.use('/daily-sheet', require('./dailySheet.routes'));
 router.use('/daily-digest', require('./dailyDigest.routes'));
 router.use('/config', require('./config.routes'));
+router.use('/pricing', require('./pricing.routes'));
+// MillEdge Cash (rice mill cash drawer) — server to server, X-Integration-Key
+router.use('/integration/milledge', require('../integrations/milledge.routes'));
 module.exports = router;

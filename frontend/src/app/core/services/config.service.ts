@@ -5,7 +5,14 @@ import { environment } from '../../../environments/environment.prod';
 
 export interface PosSettings {
   allowNegativeStock: boolean;
+  /** Print the 3 thermal receipts by themselves when a sale is saved. Default OFF. */
+  autoPrintReceipts: boolean;
 }
+
+const toSettings = (d: any): PosSettings => ({
+  allowNegativeStock: d?.allowNegativeStock === true,
+  autoPrintReceipts: d?.autoPrintReceipts === true,
+});
 
 @Injectable({ providedIn: 'root' })
 export class ConfigService {
@@ -13,18 +20,18 @@ export class ConfigService {
 
   constructor(private http: HttpClient) {}
 
-  /** Any logged-in user can read it. On error the safe default (OFF) is returned. */
+  /** Any logged-in user can read it. On error the safe defaults (OFF) are returned. */
   getPosSettings(): Observable<PosSettings> {
     return this.http.get<any>(this.url).pipe(
-      map(res => ({ allowNegativeStock: res?.data?.allowNegativeStock === true })),
-      catchError(() => of({ allowNegativeStock: false }))
+      map(res => toSettings(res?.data)),
+      catchError(() => of(toSettings(null)))
     );
   }
 
-  /** ADMIN only. */
-  updatePosSettings(settings: PosSettings): Observable<PosSettings> {
+  /** ADMIN only. Send only the setting that changed. */
+  updatePosSettings(settings: Partial<PosSettings>): Observable<PosSettings> {
     return this.http.put<any>(this.url, settings).pipe(
-      map(res => ({ allowNegativeStock: res?.data?.allowNegativeStock === true }))
+      map(res => toSettings(res?.data))
     );
   }
 }

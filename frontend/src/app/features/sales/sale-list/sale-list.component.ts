@@ -1,4 +1,4 @@
-import { Component, OnInit, signal } from '@angular/core';
+import { Component, OnInit, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
@@ -17,6 +17,8 @@ import { Router } from '@angular/router';
 import { SaleDetailDialogComponent } from '../sale-detail/sale-detail-dialog.component';
 import { VehicleNoDialogComponent } from './vehicle-no-dialog/vehicle-no-dialog.component';
 import { PaymentApiService } from '../../../core/services/payment-api.service';
+import { DotMatrixService } from '../../../core/services/dot-matrix.service';
+import { PrintDialogComponent } from './print-dialog/print-dialog.component';
 
 @Component({
   selector: 'app-sale-list',
@@ -30,7 +32,8 @@ import { PaymentApiService } from '../../../core/services/payment-api.service';
     StatusBadgePipe,
     ConfirmDialogComponent,
     SaleDetailDialogComponent,
-    VehicleNoDialogComponent   
+    VehicleNoDialogComponent,
+    PrintDialogComponent
   ],
   templateUrl: './sale-list.component.html',
   styleUrl: './sale-list.component.css'
@@ -67,6 +70,8 @@ export class SaleListComponent implements OnInit {
   filteredCost = signal(0);
   filteredProfit = signal(0);
   deliveryTarget = signal<Sale | null>(null);
+  printTarget = signal<Sale | null>(null);
+  private dotMatrix = inject(DotMatrixService);
 
   constructor(
     private saleService: SaleService,
@@ -313,6 +318,9 @@ downloadInvoice(sale: Sale): void {
   isPendingCredit(sale: Sale): boolean {
     return sale.paymentMethod === 'CREDIT' && sale.paymentStatus === 'PENDING';
   }
+  openPrintDialog(sale: Sale): void { this.printTarget.set(sale); }
+  closePrintDialog(): void { this.printTarget.set(null); }
+
   printReceipt(sale: Sale): void {
     this.saleService.reprintReceipt(sale.saleId).subscribe({
       next: () => this.showSuccess(`Receipt for ${sale.saleNo} sent to printer.`),
@@ -320,6 +328,13 @@ downloadInvoice(sale: Sale): void {
     });
   }
   printInvoice(sale: Sale): void {
+    if (this.dotMatrix.enabled()) {
+      this.dotMatrix.printSale(sale.saleId).subscribe({
+        next: () => this.showSuccess(`Invoice for ${sale.saleNo} sent to the dot matrix printer.`),
+        error: (err) => this.error.set(err?.error?.message ?? 'Failed to print invoice on the dot matrix printer.'),
+      });
+      return;
+    }
     this.saleService.reprintInvoice(sale.saleId).subscribe({
       next: () => this.showSuccess(`Invoice for ${sale.saleNo} sent to printer.`),
       error: () => this.error.set('Failed to print invoice.'),

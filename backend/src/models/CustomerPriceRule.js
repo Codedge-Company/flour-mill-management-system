@@ -6,6 +6,12 @@ const customerPriceRuleSchema = new mongoose.Schema({
     unit_sell_price: { type: Number, required: true },
     effective_from: { type: Date, default: Date.now },
     is_active: { type: Boolean, default: true },
+    // 'manual' = typed by hand (never changed by the price formula)
+    // 'auto'   = worked out from a 1KG price by the price formula
+    // Old rules without this field are treated as manual.
+    source: { type: String, enum: ['manual', 'auto'], default: 'manual' },
+    // 1KG price this rule was worked out from (4 decimals), only for auto rules
+    base_1kg_price: { type: Number, default: null },
 });
 
 customerPriceRuleSchema.index({ customer_id: 1, pack_type_id: 1 });

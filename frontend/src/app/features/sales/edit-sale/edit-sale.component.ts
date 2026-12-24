@@ -1,5 +1,5 @@
 // src/app/features/sales/edit-sale/edit-sale.component.ts
-import { Component, OnInit, signal, computed } from '@angular/core';
+import { Component, OnInit, signal, computed, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { FormsModule } from '@angular/forms';
@@ -12,7 +12,10 @@ import { ConfigService } from '../../../core/services/config.service';
 import { Payment, AddPaymentRequest } from '../../../core/models/payment.model';
 import { Customer } from '../../../core/models/customer';
 import { InventoryItem } from '../../../core/models/inventory';
-import { SaleItemRow, PaymentMethod } from '../../../core/models/sale';
+import { SaleItemRow, PaymentMethod, PriceUpdateResult } from '../../../core/models/sale';
+import { PermissionService } from '../../../core/services/permission.service';
+import { PriceSaveDialogComponent } from '../price-save-dialog/price-save-dialog.component';
+import { PriceEditLine, collectPriceEdits } from '../price-save-dialog/price-edits';
 import { LkrCurrencyPipe } from '../../../shared/pipes/lkr-currency.pipe';
 import { PaymentApiService } from '../../../core/services/payment-api.service';
 import { ApiResponse } from '../../../core/models/api-response';
@@ -25,6 +28,7 @@ import { AuthService } from '../../../core/services/auth.service';
     CommonModule,
     ReactiveFormsModule,
     FormsModule,
+    PriceSaveDialogComponent,
     RouterLink,
     LkrCurrencyPipe
   ],
@@ -59,6 +63,12 @@ export class EditSaleComponent implements OnInit {
   saleTotalRevenue = signal<number>(0); // keep a copy for payment math
 
   headerForm: FormGroup;
+
+  // ── Save customer prices from the POS ──
+  private permissions = inject(PermissionService);
+  priceDialog  = signal<PriceEditLine[] | null>(null);   // edited lines, while the question is open
+  priceMessage = signal<PriceUpdateResult | null>(null); // shown after the sale is saved
+  saved        = signal(false);                          // sale saved, stay on the page to show messages
   private nextRowId = 0;
   protected readonly Math = Math;
 
@@ -84,6 +94,7 @@ export class EditSaleComponent implements OnInit {
     this.headerForm?.valid &&
     this.hasValidRows() &&
     !this.loading() &&
+    !this.saved() &&
     Object.keys(this.stockErrors()).length === 0
   );
 
@@ -171,6 +182,7 @@ export class EditSaleComponent implements OnInit {
             packName: item.packName,
             qty: item.qty,
             unitPriceSold: item.unitPriceSold,
+            shownPrice: item.unitPriceSold,
             unitCostAtSale: item.unitCostAtSale,
             availableStock: pack?.stockQty ?? 0,
             lineRevenue: item.lineRevenue,
@@ -301,6 +313,7 @@ export class EditSaleComponent implements OnInit {
             packTypeId,
             packName: pack.packName,
             unitPriceSold: res.unitSellPrice,
+            shownPrice: res.unitSellPrice,
             unitCostAtSale: pack.currentCost,
             availableStock: pack.stockQty
           });
@@ -379,8 +392,23 @@ export class EditSaleComponent implements OnInit {
 
   // ── Submit ──────────────────────────────────────────────────────────────────
 
+  /** Ask "Save this as the customer's price?" first when the cashier changed prices */
   onSave(): void {
     if (!this.canSave()) return;
+    const c = this.selectedCustomer();
+    const canOffer = !!c && !c.isWalkIn && this.permissions.canAccess('save-customer-prices');
+    const edits = canOffer
+      ? collectPriceEdits(this.rows(), id => this.packTypes().find(p => p.packTypeId === id)?.weightKg ?? null)
+      : [];
+    if (edits.length) { this.priceDialog.set(edits); return; }
+    this.doSave(new Set());
+  }
+
+  onPriceSaveConfirmed(rowIds: number[]): void { this.priceDialog.set(null); this.doSave(new Set(rowIds)); }
+  onPriceSaveOnlyBill(): void { this.priceDialog.set(null); this.doSave(new Set()); }
+  onPriceSaveCancelled(): void { this.priceDialog.set(null); }
+
+  private doSave(priceRowIds: Set<number>): void {
     this.error.set(null);
     this.loading.set(true);
 
@@ -395,11 +423,18 @@ export class EditSaleComponent implements OnInit {
       items: validRows.map(r => ({
         packTypeId: r.packTypeId!,
         qty: r.qty,
-        unitPriceSold: r.unitPriceSold
+        unitPriceSold: r.unitPriceSold,
+        savePrice: priceRowIds.has(r.id ?? -1)
       }))
     }).subscribe({
-      next: () => {
+      next: res => {
         this.loading.set(false);
+        this.saved.set(true);
+        const pu = res.priceUpdate;
+        if (pu && (pu.saved.length > 0 || pu.errors.length > 0)) {
+          this.priceMessage.set(pu);     // show the customer's new prices, then the user goes back
+          return;
+        }
         this.router.navigate(['/sales']);
       },
       error: err => {
@@ -410,6 +445,10 @@ export class EditSaleComponent implements OnInit {
   }
 
   onCancel(): void {
+    this.router.navigate(['/sales']);
+  }
+
+  goToSales(): void {
     this.router.navigate(['/sales']);
   }
 

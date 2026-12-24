@@ -42,7 +42,8 @@ export class CustomerFormComponent implements OnInit {
       name:    ['', [Validators.required, Validators.minLength(2), Validators.maxLength(150)]],
       phone:   ['', [Validators.maxLength(30)]],
       address: ['', [Validators.maxLength(255)]],
-      notes:   ['', [Validators.maxLength(255)]]
+      notes:   ['', [Validators.maxLength(255)]],
+      isWalkIn: [false]
     });
   }
 
@@ -62,7 +63,8 @@ export class CustomerFormComponent implements OnInit {
           name:    res.data.name,
           phone:   res.data.phone   ?? '',
           address: res.data.address ?? '',
-          notes:   res.data.notes   ?? ''
+          notes:   res.data.notes   ?? '',
+          isWalkIn: res.data.isWalkIn === true
         });
         this.fetchLoad.set(false);
       },
@@ -82,7 +84,8 @@ export class CustomerFormComponent implements OnInit {
       name:    this.form.value.name.trim(),
       phone:   this.form.value.phone?.trim()   || undefined,
       address: this.form.value.address?.trim() || undefined,
-      notes:   this.form.value.notes?.trim()   || undefined
+      notes:   this.form.value.notes?.trim()   || undefined,
+      isWalkIn: this.form.value.isWalkIn === true
     };
 
     const request$ = this.isEdit

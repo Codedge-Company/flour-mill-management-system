@@ -5,6 +5,10 @@ const InvoiceLink = require('../models/InvoiceLink');
 const path = require('path');
 const paymentService = require('../services/payment.service');
 const advanceService = require('../services/advance.service');
+const dotInvoiceService = require('../services/dotInvoice.service');
+const systemConfigService = require('../services/systemConfig.service');
+const customerPricing = require('../services/customerPricing.service');
+const pagePermissionService = require('../services/pagePermission.service');
 const RECEIPT_PRINTER_NAME = process.env.RECEIPT_PRINTER_NAME || '80 Printer Series';
 const INVOICE_PRINTER_NAME = process.env.INVOICE_PRINTER_NAME || 'A4 Printer';
 
@@ -14,6 +18,26 @@ const INVOICE_PRINTER_NAME = process.env.INVOICE_PRINTER_NAME || 'A4 Printer';
 // ever run multiple instances behind a load balancer, move this to Redis
 // or the DB so all instances can serve the same token.
 const invoiceLinkStore = new Map();
+
+
+// ── Save customer prices from the POS ──────────────────────────────────────
+// Lines sent with save_price = true become the customer's special price (price formula).
+// Needs the "save-customer-prices" page access. It never makes the sale fail.
+async function applyPriceFlags(req, customerId) {
+    const flagged = (req.body?.items || [])
+        .filter(i => i && i.save_price === true)
+        .map(i => ({ pack_type_id: i.pack_type_id, unit_price: i.unit_price_sold }));
+    if (!flagged.length || !customerId) return null;
+    try {
+        const role = req.user?.role;
+        const allowed = role === 'ADMIN' || (await pagePermissionService.getByRole(role)).includes('save-customer-prices');
+        if (!allowed) return null;
+        return await customerPricing.applyFromSale(customerId, flagged);
+    } catch (err) {
+        console.error('[Price] Save customer prices failed:', err.message);
+        return { saved: [], errors: [{ message: err.message }] };
+    }
+}
 
 exports.getAllSales = async (req, res, next) => {
     try {
@@ -46,19 +70,26 @@ exports.createSale = async (req, res, next) => {
             console.error('[Outstanding] Failed to compute:', err.message);
         }
         // ── 3 separate thermal prints, in order: customer copy → store room slip → office/keep copy ──
-        (async () => {
-            try {
-                await printerService.printSale(sale, 'thermal', { printerName: RECEIPT_PRINTER_NAME, outstandingBalance, advanceBalance });
-            } catch (err) { console.error('[Print] Customer receipt failed:', err.message); }
+        // Only when "Print receipts automatically when a sale is saved" is ON (Settings, POS & Stock).
+        // When it is OFF they are printed by hand from the Print button in the sales list.
+        let autoPrint = false;
+        try { autoPrint = await systemConfigService.isAutoPrintEnabled(); }
+        catch (err) { console.error('[Print] Could not read auto print setting:', err.message); }
+        if (autoPrint) {
+            (async () => {
+                try {
+                    await printerService.printSale(sale, 'thermal', { printerName: RECEIPT_PRINTER_NAME, outstandingBalance, advanceBalance });
+                } catch (err) { console.error('[Print] Customer receipt failed:', err.message); }
 
-            try {
-                await printerService.printStoreRoomReceipt(sale, { printerName: RECEIPT_PRINTER_NAME });
-            } catch (err) { console.error('[Print] Store room receipt failed:', err.message); }
+                try {
+                    await printerService.printStoreRoomReceipt(sale, { printerName: RECEIPT_PRINTER_NAME });
+                } catch (err) { console.error('[Print] Store room receipt failed:', err.message); }
 
-            try {
-                await printerService.printPaymentReceipt(sale, { printerName: RECEIPT_PRINTER_NAME, outstandingBalance, advanceBalance });
-            } catch (err) { console.error('[Print] Payment receipt (office copy) failed:', err.message); }
-        })();
+                try {
+                    await printerService.printPaymentReceipt(sale, { printerName: RECEIPT_PRINTER_NAME, outstandingBalance, advanceBalance });
+                } catch (err) { console.error('[Print] Payment receipt (office copy) failed:', err.message); }
+            })();
+        }
 
         if (sale.customer_id && typeof sale.customer_id === 'object') {
             invoicePrinterService.printInvoiceSilently(sale, sale.customer_id, { printerName: INVOICE_PRINTER_NAME, outstandingBalance })
@@ -74,7 +105,8 @@ exports.createSale = async (req, res, next) => {
                 .catch(err => console.error('[WhatsApp] Invoice send to customer failed:', err.message));
         }
 
-        res.status(201).json({ success: true, data: sale });
+        const priceUpdate = await applyPriceFlags(req, req.body.customer_id);
+        res.status(201).json({ success: true, data: sale, price_update: priceUpdate });
     } catch (e) {
         if (e.code === 'NO_CUSTOMER_PRICE_RULE') {
             return res.status(409).json({ success: false, code: e.code, message: e.message });
@@ -84,8 +116,12 @@ exports.createSale = async (req, res, next) => {
 };
 
 exports.updateSale = async (req, res, next) => {
-    try { res.json({ success: true, data: await salesService.updateSale(req.params.id, req.body) }); }
-    catch (e) { next(e); }
+    try {
+        const sale = await salesService.updateSale(req.params.id, req.body);
+        const custId = req.body.customer_id ?? sale.customer_id?._id ?? sale.customer_id;
+        const priceUpdate = await applyPriceFlags(req, custId);
+        res.json({ success: true, data: sale, price_update: priceUpdate });
+    } catch (e) { next(e); }
 };
 
 exports.cancelSale = async (req, res, next) => {
@@ -181,4 +217,74 @@ exports.downloadInvoiceByToken = async (req, res) => {
     res.sendFile(fullPath, (err) => {
         if (err) console.error('[Invoice Download] sendFile failed:', err.message);
     });
+};
+
+// ── Dot matrix invoice (Epson LQ-310) ───────────────────────────────────────
+// Body: { printerName, paper: { preset: 'full'|'half'|'custom', widthMm, heightMm }, offsetXmm, offsetYmm }
+const dotOptions = (req) => ({
+    printerName: req.body?.printerName,
+    paper: req.body?.paper,
+    offsetXmm: req.body?.offsetXmm,
+    offsetYmm: req.body?.offsetYmm,
+});
+
+async function loadSaleForDot(id) {
+    const sale = await salesService.getById(id);
+    const customer = sale.customer_id;
+    let outstandingBalance = 0;
+    try {
+        outstandingBalance = await paymentService.getCustomerTotalOutstanding(customer?._id ?? customer);
+    } catch (err) {
+        console.error('[Outstanding] Failed to compute:', err.message);
+    }
+    return { sale, customer, outstandingBalance };
+}
+
+exports.getDotPrinters = async (req, res, next) => {
+    try { res.json({ success: true, data: await dotInvoiceService.listPrinters() }); }
+    catch (e) { next(e); }
+};
+
+exports.printDotInvoice = async (req, res, next) => {
+    try {
+        const { sale, customer, outstandingBalance } = await loadSaleForDot(req.params.id);
+        const result = await dotInvoiceService.printInvoice(sale, customer, { ...dotOptions(req), outstandingBalance });
+        res.json({ success: true, data: result });
+    } catch (e) { next(e); }
+};
+
+exports.previewDotInvoice = async (req, res, next) => {
+    try {
+        const { sale, customer, outstandingBalance } = await loadSaleForDot(req.params.id);
+        res.json({ success: true, data: await dotInvoiceService.previewInvoice(sale, customer, { ...dotOptions(req), outstandingBalance }) });
+    } catch (e) { next(e); }
+};
+
+exports.printDotTest = async (req, res, next) => {
+    try { res.json({ success: true, data: await dotInvoiceService.printTestPage(dotOptions(req)) }); }
+    catch (e) { next(e); }
+};
+
+exports.previewDotTest = async (req, res, next) => {
+    try { res.json({ success: true, data: await dotInvoiceService.previewTestPage(dotOptions(req)) }); }
+    catch (e) { next(e); }
+};
+
+exports.getDotLogo = async (req, res, next) => {
+    try { res.json({ success: true, data: await dotInvoiceService.getLogoInfo() }); }
+    catch (e) { next(e); }
+};
+
+exports.saveDotLogo = async (req, res, next) => {
+    try {
+        const userId = req.user?._id ?? req.user?.id ?? null;
+        res.json({ success: true, data: await dotInvoiceService.setLogo(req.body?.dataUrl, userId) });
+    } catch (e) { next(e); }
+};
+
+exports.deleteDotLogo = async (req, res, next) => {
+    try {
+        const userId = req.user?._id ?? req.user?.id ?? null;
+        res.json({ success: true, data: await dotInvoiceService.clearLogo(userId) });
+    } catch (e) { next(e); }
 };

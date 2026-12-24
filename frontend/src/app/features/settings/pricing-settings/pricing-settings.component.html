@@ -1,0 +1,49 @@
+@if (isAdmin()) {
+<section class="pr-card">
+  <header class="pr-head">
+    <h3>Customer Prices</h3>
+    <p>When a cashier changes a price for a customer and chooses to save it, the other pack sizes of the same product are worked out from it.</p>
+  </header>
+
+  @if (loading()) {
+    <p class="pr-muted">Loading…</p>
+  } @else {
+    <h4 class="pr-sub">Price formula</h4>
+    <p class="pr-help">Pack price = (1KG price + extra for that size) x pack kg. A price typed for any size works backwards to the 1KG price.</p>
+
+    <label class="pr-check"><input type="checkbox" [(ngModel)]="settings.autoCalculate"> <span>Auto calculate the other sizes</span></label>
+    <label class="pr-check"><input type="checkbox" [(ngModel)]="settings.roundWhole"> <span>Round pack prices to whole rupees</span></label>
+
+    <div class="pr-extras">
+      @for (kg of sizes; track kg) {
+        <label class="pr-field"><span>Extra per kg, {{ kg }} kg</span>
+          <input type="number" step="0.01" [(ngModel)]="extraInputs[kg]"></label>
+      }
+    </div>
+    <div class="pr-actions"><button type="button" class="pr-btn pr-primary" (click)="saveFormula()" [disabled]="busy()">Save formula</button></div>
+
+    <h4 class="pr-sub">Product groups</h4>
+    <p class="pr-help">Give the sizes of one product the same name (for example WHITE FLOUR). Packs with no name never get automatic prices.</p>
+    <div class="pr-table-wrap">
+      <table class="pr-table">
+        <thead><tr><th>Pack</th><th>Size (kg)</th><th>Product group</th></tr></thead>
+        <tbody>
+          @for (p of packs; track p.packTypeId) {
+            <tr>
+              <td>{{ p.packName }}</td>
+              <td>{{ p.weightKg }}</td>
+              <td><input type="text" list="pr-products" maxlength="80" [(ngModel)]="p.productName" placeholder="e.g. WHITE FLOUR"></td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      <datalist id="pr-products">
+        @for (n of productNames; track n) { <option [value]="n"></option> }
+      </datalist>
+    </div>
+    <div class="pr-actions"><button type="button" class="pr-btn pr-primary" (click)="saveGroups()" [disabled]="busy()">Save product groups</button></div>
+
+    @if (message(); as m) { <p class="pr-msg" [class.error]="m.type === 'error'">{{ m.text }}</p> }
+  }
+</section>
+}

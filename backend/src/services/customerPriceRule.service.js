@@ -24,11 +24,13 @@ const resolvePrice = async (customer_id, pack_type_id) => {
 
 const create = async ({ customer_id, pack_type_id, unit_sell_price, effective_from }) => {
     await CustomerPriceRule.updateMany({ customer_id, pack_type_id, is_active: true }, { is_active: false });
-    return CustomerPriceRule.create({ customer_id, pack_type_id, unit_sell_price, effective_from: effective_from || new Date(), is_active: true });
+    // A price typed by hand is 'manual': the price formula never changes it
+    return CustomerPriceRule.create({ customer_id, pack_type_id, unit_sell_price, effective_from: effective_from || new Date(), is_active: true, source: 'manual', base_1kg_price: null });
 };
 
 const update = async (id, body) => {
-    const r = await CustomerPriceRule.findByIdAndUpdate(id, body, { new: true, runValidators: true });
+    // Edited by hand -> manual
+    const r = await CustomerPriceRule.findByIdAndUpdate(id, { ...body, source: 'manual', base_1kg_price: null }, { new: true, runValidators: true });
     if (!r) throw Object.assign(new Error('Price rule not found'), { statusCode: 404 });
     return r;
 };

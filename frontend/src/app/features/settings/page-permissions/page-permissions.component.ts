@@ -5,11 +5,13 @@ import { ButtonModule } from 'primeng/button';
 import { PermissionService } from '../../../core/services/permission.service';
 import { PageDef, RolePermission } from '../../../core/models/page-permission';
 import { PosSettingsComponent } from '../pos-settings/pos-settings.component';
+import { PricingSettingsComponent } from '../pricing-settings/pricing-settings.component';
+import { DotMatrixSettingsComponent } from '../dot-matrix-settings/dot-matrix-settings.component';
 
 @Component({
   selector: 'app-page-permissions',
   standalone: true,
-  imports: [CommonModule, FormsModule, ButtonModule, PosSettingsComponent], // ToastModule removed
+  imports: [CommonModule, FormsModule, ButtonModule, PosSettingsComponent, PricingSettingsComponent, DotMatrixSettingsComponent], // ToastModule removed
   templateUrl: './page-permissions.component.html',
   styleUrl: './page-permissions.component.css',
 })

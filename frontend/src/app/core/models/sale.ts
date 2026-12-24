@@ -57,6 +57,21 @@ export interface CreateSaleItemRequest {
   packTypeId:    string;
   qty:           number;
   unitPriceSold: number;
+  savePrice?:    boolean;   // ticked in the "Save customer price" dialog
+}
+
+/** Result of saving customer prices together with a sale */
+export interface PriceUpdateEntry {
+  packTypeId: string;
+  packName:   string;
+  weightKg:   number | null;
+  unitPrice:  number;
+  source:     'manual' | 'auto';
+  changed:    boolean;
+}
+export interface PriceUpdateResult {
+  saved:  PriceUpdateEntry[];
+  errors: string[];
 }
 
 export interface SaleItemRow {
@@ -70,6 +85,8 @@ export interface SaleItemRow {
   lineRevenue:    number;
   lineCost:       number;
   lineProfit:     number;
+  /** price that was shown for this line (customer or default price); used to see if the cashier changed it */
+  shownPrice?:    number;
 }
 
 export interface SaleFilters {

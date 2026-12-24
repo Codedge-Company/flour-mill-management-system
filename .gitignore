@@ -16,4 +16,6 @@ backend/chrome/
 backend/.wwebjs_auth/
 backend/.wwebjs_cache/
 dist-electron
+dist-electron2
+dist-electron3
 electron

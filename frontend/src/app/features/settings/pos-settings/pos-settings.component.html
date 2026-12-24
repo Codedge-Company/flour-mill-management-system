@@ -20,14 +20,33 @@
               [class.on]="allowNegativeStock()"
               [attr.aria-checked]="allowNegativeStock()"
               [disabled]="!isAdmin() || saving()"
-              (click)="toggle()"
+              (click)="toggleNegativeStock()"
               aria-label="Allow selling below stock">
         <span class="pos-switch-knob"></span>
       </button>
     </div>
 
+    <div class="pos-row pos-row--next">
+      <div class="pos-row-text">
+        <span class="pos-row-title">Print receipts automatically when a sale is saved</span>
+        <span class="pos-row-help">
+          When ON, the customer receipt, store room receipt and office copy print by themselves
+          as soon as Save Sale is clicked. When OFF, nothing prints on save. Use the Print button
+          in the sales list to print the invoice, receipts and delivery note when needed.
+        </span>
+      </div>
+      <button type="button" class="pos-switch" role="switch"
+              [class.on]="autoPrintReceipts()"
+              [attr.aria-checked]="autoPrintReceipts()"
+              [disabled]="!isAdmin() || saving()"
+              (click)="toggleAutoPrint()"
+              aria-label="Print receipts automatically when a sale is saved">
+        <span class="pos-switch-knob"></span>
+      </button>
+    </div>
+
     @if (!isAdmin()) {
-      <p class="pos-muted">Only an administrator can change this setting.</p>
+      <p class="pos-muted">Only an administrator can change these settings.</p>
     }
     @if (message(); as m) {
       <p class="pos-msg" [class.error]="m.type === 'error'">{{ m.text }}</p>

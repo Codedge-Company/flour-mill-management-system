@@ -49,6 +49,7 @@ export class CustomerService {
             notes: raw.notes ?? null,
             createdAt: raw.created_at,
             creditLimit: raw.credit_limit ?? null,
+            isWalkIn: raw.is_walk_in === true,
           } as Customer
         };
       })
@@ -56,7 +57,7 @@ export class CustomerService {
   }
 
   create(request: CreateCustomerRequest): Observable<ApiResponse<Customer>> {
-    return this.http.post<ApiResponse<any>>(this.apiUrl, request).pipe(
+    return this.http.post<ApiResponse<any>>(this.apiUrl, this.toBody(request)).pipe(
       map(res => ({
         ...res,
         data: this.mapToCustomer(res.data)
@@ -65,7 +66,7 @@ export class CustomerService {
   }
 
   update(id: string, request: UpdateCustomerRequest): Observable<ApiResponse<Customer>> { // Changed to string
-    return this.http.put<ApiResponse<any>>(`${this.apiUrl}/${id}`, request).pipe(
+    return this.http.put<ApiResponse<any>>(`${this.apiUrl}/${id}`, this.toBody(request)).pipe(
       map(res => ({
         ...res,
         data: this.mapToCustomer(res.data)
@@ -169,6 +170,11 @@ export class CustomerService {
 
 
 
+  private toBody(r: CreateCustomerRequest): any {
+    const { isWalkIn, ...rest } = r;
+    return isWalkIn === undefined ? rest : { ...rest, is_walk_in: isWalkIn };
+  }
+
   private mapToCustomer(raw: any): Customer {
     return {
       customerId: raw._id,
@@ -178,7 +184,8 @@ export class CustomerService {
       address: raw.address || null,
       notes: raw.notes || null,
       createdAt: raw.created_at,
-      creditLimit: raw.credit_limit || null // Assuming field exists; adjust if not
+      creditLimit: raw.credit_limit || null, // Assuming field exists; adjust if not
+      isWalkIn: raw.is_walk_in === true
     };
   }
   private mapToPriceRule(raw: any): CustomerPriceRule {

@@ -8,6 +8,7 @@
     "dev": "nodemon server.js"
   },
   "dependencies": {
+    "@napi-rs/canvas": "^1.2.1",
     "@socket.io/admin-ui": "^0.5.1",
     "axios": "^1.13.6",
     "bcryptjs": "^2.4.3",

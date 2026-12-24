@@ -42,3 +42,5 @@
   .pos-card { padding: 16px; }
   .pos-row { align-items: flex-start; }
 }
+
+.pos-row--next { margin-top: 18px; padding-top: 18px; border-top: 1px solid #e2e8f0; }

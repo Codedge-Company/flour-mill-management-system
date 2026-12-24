@@ -12,4 +12,5 @@ module.exports.PAGES = [
     { key: 'operators-dashboard',  label: 'Grind Sessions' },
     { key: 'sifting-dashboard',    label: 'Sift Session' },
     { key: 'order-management',     label: 'Order Management' },
+    { key: 'save-customer-prices', label: 'Save customer prices from POS' },
 ];

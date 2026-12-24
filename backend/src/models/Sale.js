@@ -51,6 +51,11 @@ const saleSchema = new mongoose.Schema({
     items:         [saleItemSchema],
 
     // ── Sold below stock (only when the "allow selling below stock" setting is ON) ──
+    // Sale made by another system (MillEdge Cash drawer). external_ref = its id, so a retry never makes a 2nd sale.
+    external_ref: { type: String, default: undefined },
+    source:       { type: String, default: undefined },   // 'MILLEDGE_CASH'
+    source_note:  { type: String, default: undefined },   // "C1-000245 · Kamal"
+
     sold_below_stock: { type: Boolean, default: false },
     stockWarnings: [{
         _id: false,
@@ -63,6 +68,7 @@ const saleSchema = new mongoose.Schema({
 });
 
 saleSchema.index({ sale_datetime: -1 });
+saleSchema.index({ external_ref: 1 }, { unique: true, sparse: true });
 saleSchema.index({ payment_status: 1 }); // handy for "pending credits" queries
 
 module.exports = mongoose.model('Sale', saleSchema);

@@ -8,6 +8,7 @@ export interface Customer {
   notes: string | null;
   createdAt: string;
   creditLimit: number | null; // Added
+  isWalkIn?: boolean;         // walk-in customer: never gets special price rules
 }
 
 export interface CreateCustomerRequest {
@@ -15,6 +16,7 @@ export interface CreateCustomerRequest {
   phone?: string;
   address?: string;
   notes?: string;
+  isWalkIn?: boolean;
 }
 
 export interface UpdateCustomerRequest extends CreateCustomerRequest {}

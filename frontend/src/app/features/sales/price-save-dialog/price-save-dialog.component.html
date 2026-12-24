@@ -1,0 +1,32 @@
+<div class="psd-overlay" (click)="cancelled.emit()">
+  <div class="psd-modal" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+    <h3 class="psd-title">Save this as {{ customerName }}'s price?</h3>
+    <p class="psd-sub">You changed {{ items.length === 1 ? 'a price' : 'some prices' }} on this bill. Tick the prices to keep for this customer. The other sizes of the same product are worked out from it.</p>
+
+    <ul class="psd-list">
+      @for (it of items; track it.rowId) {
+        <li>
+          <label class="psd-row">
+            <input type="checkbox" [checked]="it.checked" (change)="toggle(it)">
+            <span class="psd-name">
+              {{ it.packName }}
+              @if (it.weightKg) { <small>{{ it.weightKg }} kg</small> }
+            </span>
+            <span class="psd-prices">
+              @if (it.oldPrice > 0) { <s>{{ it.oldPrice | lkrCurrency }}</s> <span class="psd-arrow">&rarr;</span> } @else { <span class="psd-none">no price</span> <span class="psd-arrow">&rarr;</span> }
+              <strong>{{ it.newPrice | lkrCurrency }}</strong>
+            </span>
+          </label>
+        </li>
+      }
+    </ul>
+
+    <div class="psd-actions">
+      <button type="button" class="psd-back" (click)="cancelled.emit()">Back</button>
+      <button type="button" class="psd-btn" (click)="onlyThisBill.emit()">Only this bill</button>
+      <button type="button" class="psd-btn psd-primary" [disabled]="count === 0" (click)="confirm()">
+        Save bill + {{ count }} {{ count === 1 ? 'price' : 'prices' }}
+      </button>
+    </div>
+  </div>
+</div>

@@ -2,8 +2,11 @@ import { Injectable } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { map, Observable } from 'rxjs';
 import { environment } from '../../../environments/environment.prod';
-import { Sale, CreateSaleRequest, SaleFilters } from '../models/sale';
+import { Sale, CreateSaleRequest, SaleFilters, PriceUpdateResult } from '../models/sale';
 import { ApiResponse } from '../models/api-response';
+
+/** Sale + the customer prices that were saved with it (if any) */
+export type SaleSaveResponse = ApiResponse<Sale> & { priceUpdate?: PriceUpdateResult | null };
 
 @Injectable({ providedIn: 'root' })
 export class SaleService {
@@ -86,6 +89,18 @@ export class SaleService {
     };
   }
 
+  /** Customer prices saved together with the sale (backend field price_update) */
+  private mapPriceUpdate(raw: any): PriceUpdateResult | null {
+    if (!raw) return null;
+    return {
+      saved: (raw.saved ?? []).map((e: any) => ({
+        packTypeId: e.pack_type_id, packName: e.pack_name ?? '', weightKg: e.weight_kg ?? null,
+        unitPrice: e.unit_price ?? 0, source: e.source ?? 'manual', changed: e.changed !== false,
+      })),
+      errors: (raw.errors ?? []).map((e: any) => e?.message ?? 'Could not save a price'),
+    };
+  }
+
   getById(saleId: string): Observable<ApiResponse<Sale>> {
     return this.http.get<any>(`${this.apiUrl}/${saleId}`).pipe(
       map((response) => ({
@@ -95,7 +110,7 @@ export class SaleService {
     );
   }
 
-  createSale(request: CreateSaleRequest): Observable<ApiResponse<Sale>> {
+  createSale(request: CreateSaleRequest): Observable<SaleSaveResponse> {
     const payload = {
       customer_id: request.customerId,
       payment_method: request.paymentMethod,
@@ -105,15 +120,16 @@ export class SaleService {
       items: request.items.map(item => ({
         pack_type_id: item.packTypeId,
         qty: item.qty,
-        unit_price_sold: item.unitPriceSold
+        unit_price_sold: item.unitPriceSold,
+        ...(item.savePrice ? { save_price: true } : {})
       }))
     };
     return this.http.post<any>(this.apiUrl, payload).pipe(
-      map((response) => ({ success: true, data: this.mapToSale(response.data || response) }))
+      map((response) => ({ success: true, data: this.mapToSale(response.data || response), priceUpdate: this.mapPriceUpdate(response.price_update) }))
     );
   }
 
-  updateSale(saleId: string, request: CreateSaleRequest): Observable<ApiResponse<Sale>> {
+  updateSale(saleId: string, request: CreateSaleRequest): Observable<SaleSaveResponse> {
     const payload = {
       customer_id: request.customerId,
       payment_method: request.paymentMethod,
@@ -121,11 +137,12 @@ export class SaleService {
       items: request.items.map(item => ({
         pack_type_id: item.packTypeId,
         qty: item.qty,
-        unit_price_sold: item.unitPriceSold
+        unit_price_sold: item.unitPriceSold,
+        ...(item.savePrice ? { save_price: true } : {})
       }))
     };
     return this.http.patch<any>(`${this.apiUrl}/${saleId}`, payload).pipe(
-      map((response) => ({ success: true, data: this.mapToSale(response.data || response) }))
+      map((response) => ({ success: true, data: this.mapToSale(response.data || response), priceUpdate: this.mapPriceUpdate(response.price_update) }))
     );
   }
 
