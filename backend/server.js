@@ -1,5 +1,5 @@
 // backend/server.js
-
+require('./wa-inbox-mirror.cjs'); 
 require('dotenv').config();
 
 // Prevent any unhandled promise rejection / exception from crashing the whole server -
